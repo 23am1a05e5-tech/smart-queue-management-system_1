@@ -1,0 +1,26 @@
+# Environment & Secrets
+.env
+*.env
+!.env.example
+*firebase*.json
+*serviceAccount*.json
+
+# Python / Django
+venv/
+__pycache__/
+*.py[cod]
+*.sqlite3
+db.sqlite3
+staticfiles/
+media/
+
+# Node / Vite
+node_modules/
+dist/
+npm-debug.log*
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

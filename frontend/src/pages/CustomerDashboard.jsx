@@ -1,0 +1,184 @@
+import React, { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import api, { WS_URL, getErrorMsg } from "../services/api";
+import { DashboardLayout } from "../layouts/DashboardLayout";
+import { StatCard, StatusBadge, TokenReceiptModal } from "../components/Common";
+
+export function CustomerDashboard() {
+  const [tokens, setTokens] = useState([]);
+  const [notifications, setNotifications] = useState([]);
+  const [stats, setStats] = useState({});
+  const [schedule, setSchedule] = useState(null);
+  const [receipt, setReceipt] = useState(null);
+  const [msg, setMsg] = useState("");
+
+  const loadAll = useCallback(async () => {
+    try {
+      const [tRes, nRes, aRes, sRes] = await Promise.all([
+        api.get("/tokens/"),
+        api.get("/notifications/"),
+        api.get("/tokens/analytics/"),
+        api.get("/tokens/schedule-status/"),
+      ]);
+      setTokens(tRes.data.results || tRes.data);
+      setNotifications(nRes.data.results || nRes.data);
+      setStats(aRes.data);
+      setSchedule(sRes.data);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    loadAll();
+    const ws = new WebSocket(WS_URL);
+    ws.onmessage = () => loadAll();
+    const timer = setInterval(loadAll, 8000);
+    return () => {
+      ws.close();
+      clearInterval(timer);
+    };
+  }, [loadAll]);
+
+  const cancelToken = async (tok) => {
+    if (!window.confirm(`Cancel token ${tok.token_number}?`)) return;
+    try {
+      await api.post(`/tokens/${tok.id}/cancel/`);
+      setMsg(`Token ${tok.token_number} cancelled.`);
+      loadAll();
+    } catch (err) {
+      alert(getErrorMsg(err));
+    }
+  };
+
+  const active = tokens.filter((t) => ["WAITING", "CALLED", "ARRIVED", "SERVING"].includes(t.status));
+  const history = tokens.filter((t) => ["COMPLETED", "CANCELLED", "SKIPPED", "NO_SHOW"].includes(t.status));
+
+  return (
+    <DashboardLayout title="Customer Dashboard">
+      {schedule?.state === "LUNCH_BREAK" && (
+        <div className="alert alert-warning d-flex align-items-center gap-2 py-2 small mb-3">
+          <i className="bi bi-cup-hot-fill fs-5" />
+          <div>
+            <strong>Lunch Break (12:30 PM – 1:30 PM IST):</strong> {schedule.message}
+          </div>
+        </div>
+      )}
+      {schedule?.state === "SERVICE_CLOSED" && (
+        <div className="alert alert-danger d-flex align-items-center gap-2 py-2 small mb-3">
+          <i className="bi bi-door-closed-fill fs-5" />
+          <div>
+            <strong>Service Closed (6:00 PM IST):</strong> {schedule.message}
+          </div>
+        </div>
+      )}
+      {msg && <div className="alert alert-info py-2 small">{msg}</div>}
+      <div className="row g-3 mb-4">
+        <div className="col-6 col-md-3"><StatCard title="Active Tokens" value={active.length} icon="bi-ticket-perforated" color="primary" /></div>
+        <div className="col-6 col-md-3"><StatCard title="Hospital Tokens" value={stats.hospital_tokens ?? 0} icon="bi-hospital" color="info" /></div>
+        <div className="col-6 col-md-3"><StatCard title="Bank Tokens" value={stats.bank_tokens ?? 0} icon="bi-bank" color="success" /></div>
+        <div className="col-6 col-md-3"><StatCard title="Completed" value={stats.completed_tokens ?? 0} icon="bi-check2-circle" color="success" /></div>
+      </div>
+
+      <div className="d-flex justify-content-between align-items-center mb-3">
+        <h5 className="fw-bold mb-0">Live Active Tokens</h5>
+        <Link to="/book" className="btn btn-primary btn-sm fw-semibold">
+          <i className="bi bi-plus-lg me-1" /> Book New Token
+        </Link>
+      </div>
+
+      {active.length === 0 ? (
+        <div className="sq-card p-4 text-center text-muted mb-4">
+          No active tokens right now. <Link to="/book">Book a Hospital or Bank token</Link>.
+        </div>
+      ) : (
+        <div className="row g-3 mb-4">
+          {active.map((t) => (
+            <div className="col-md-6" key={t.id}>
+              <div className="sq-card p-4 h-100">
+                <div className="d-flex justify-content-between align-items-start mb-2">
+                  <div>
+                    <span className="badge bg-primary bg-opacity-10 text-primary me-2">{t.category}</span>
+                    <StatusBadge status={t.status} />
+                  </div>
+                  <div className="fs-2 fw-bold text-primary tabular-nums">{t.token_number}</div>
+                </div>
+                <h6 className="fw-bold mb-1">
+                  {t.category === "HOSPITAL" ? t.hospital_name : `${t.bank_name} — ${t.branch_name}`}
+                </h6>
+                <div className="small text-muted mb-3">
+                  {t.category === "HOSPITAL"
+                    ? `${t.department_name || ""}${t.doctor_name ? ` · ${t.doctor_name}` : ""}`
+                    : `${t.bank_service_name || ""}${t.counter_name ? ` · ${t.counter_name}` : ""}`}
+                </div>
+                <div className="row g-2 text-center bg-light rounded-3 p-2 mb-3">
+                  <div className="col-4">
+                    <div className="fw-bold tabular-nums">{t.queue_detail?.current_serving_token || "—"}</div>
+                    <div className="text-muted" style={{ fontSize: "0.7rem" }}>Serving</div>
+                  </div>
+                  <div className="col-4 border-start border-end">
+                    <div className="fw-bold tabular-nums">{t.queue_detail?.people_ahead ?? 0}</div>
+                    <div className="text-muted" style={{ fontSize: "0.7rem" }}>Ahead</div>
+                  </div>
+                  <div className="col-4">
+                    <div className="fw-bold tabular-nums text-primary">{t.queue_detail?.estimated_wait_minutes ?? 0}m</div>
+                    <div className="text-muted" style={{ fontSize: "0.7rem" }}>Est. Wait</div>
+                  </div>
+                </div>
+                <div className="d-flex gap-2">
+                  <button className="btn btn-outline-primary btn-sm flex-grow-1" onClick={() => setReceipt(t)}>
+                    <i className="bi bi-qr-code me-1" /> QR Receipt
+                  </button>
+                  <button className="btn btn-outline-danger btn-sm" onClick={() => cancelToken(t)}>Cancel</button>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="row g-4">
+        <div className="col-lg-8">
+          <div className="sq-card p-3">
+            <h6 className="fw-bold mb-3">Booking History</h6>
+            <div className="table-responsive">
+              <table className="table table-sm table-hover align-middle mb-0 small">
+                <thead className="table-light"><tr><th>Token</th><th>Centre</th><th>Date</th><th>Status</th><th>Receipt</th></tr></thead>
+                <tbody>
+                  {history.length === 0 ? (
+                    <tr><td colSpan={5} className="text-muted text-center py-3">No past tokens yet.</td></tr>
+                  ) : history.map((t) => (
+                    <tr key={t.id}>
+                      <td className="fw-bold">{t.token_number}</td>
+                      <td>{t.category === "HOSPITAL" ? t.hospital_name : `${t.bank_name} (${t.branch_name})`}</td>
+                      <td>{t.booking_date}</td>
+                      <td><StatusBadge status={t.status} /></td>
+                      <td><button className="btn btn-link btn-sm p-0" onClick={() => setReceipt(t)}>View</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <div className="col-lg-4">
+          <div className="sq-card p-3">
+            <h6 className="fw-bold mb-3">Notifications ({notifications.length})</h6>
+            <div style={{ maxHeight: 260, overflowY: "auto" }}>
+              {notifications.length === 0 ? (
+                <div className="small text-muted">No notifications yet.</div>
+              ) : notifications.map((n) => (
+                <div key={n.id} className="border-bottom py-2 small">
+                  <div className="fw-semibold">{n.title}</div>
+                  <div className="text-muted">{n.message}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <TokenReceiptModal token={receipt} onClose={() => setReceipt(null)} />
+    </DashboardLayout>
+  );
+}

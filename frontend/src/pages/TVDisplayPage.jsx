@@ -1,0 +1,490 @@
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import api, { WS_URL } from "../services/api";
+import { announceToken } from "../services/announce";
+
+export function TVDisplayPage({ defaultCategory = "" }) {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [category, setCategory] = useState(searchParams.get("category") || defaultCategory);
+  const [hospitalId, setHospitalId] = useState(searchParams.get("hospital") || "");
+  const [departmentId, setDepartmentId] = useState(searchParams.get("department") || "");
+  const [branchId, setBranchId] = useState(searchParams.get("bank_branch") || "");
+
+  const [hospitals, setHospitals] = useState([]);
+  const [departments, setDepartments] = useState([]);
+  const [branches, setBranches] = useState([]);
+
+  const [feed, setFeed] = useState({
+    current: null,
+    next_token: null,
+    schedule: null,
+    now_calling: [],
+    now_serving: [],
+    waiting: [],
+    completed: [],
+    skipped: [],
+    previous: [],
+  });
+  const [now, setNow] = useState(new Date());
+  const [wsConnected, setWsConnected] = useState(false);
+  const [audioEnabled, setAudioEnabled] = useState(true);
+  const [lang, setLang] = useState("en");
+  const [volume, setVolume] = useState(1.0);
+  const [flash, setFlash] = useState(false);
+
+  const seenEventsRef = useRef(new Set());
+  const audioRef = useRef(audioEnabled);
+  const langRef = useRef(lang);
+  const volumeRef = useRef(volume);
+  audioRef.current = audioEnabled;
+  langRef.current = lang;
+  volumeRef.current = volume;
+
+  useEffect(() => {
+    if (defaultCategory && !searchParams.get("category")) {
+      setCategory(defaultCategory);
+    }
+  }, [defaultCategory, searchParams]);
+
+  // Live IST clock
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  useEffect(() => {
+    api.get("/hospitals/").then((r) => setHospitals(r.data.results || r.data)).catch(() => {});
+    api.get("/banks/branches/").then((r) => setBranches(r.data.results || r.data)).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!hospitalId) {
+      setDepartments([]);
+      return;
+    }
+    api
+      .get("/hospitals/departments/", { params: { hospital: hospitalId } })
+      .then((r) => setDepartments(r.data.results || r.data))
+      .catch(() => setDepartments([]));
+  }, [hospitalId]);
+
+  const loadFeed = useCallback(async () => {
+    const params = {};
+    if (category) params.category = category;
+    if (hospitalId) params.hospital = hospitalId;
+    if (departmentId) params.department = departmentId;
+    if (branchId) params.bank_branch = branchId;
+    try {
+      const { data } = await api.get("/tokens/tv-display/", { params });
+      setFeed(data);
+    } catch {
+      // ignore transient network errors
+    }
+  }, [category, hospitalId, departmentId, branchId]);
+
+  useEffect(() => {
+    loadFeed();
+    const timer = setInterval(loadFeed, 10000);
+    return () => clearInterval(timer);
+  }, [loadFeed]);
+
+  // Real-time WebSocket listener with strict duplicate announcement prevention
+  useEffect(() => {
+    let ws;
+    let alive = true;
+    let reconnectTimer;
+
+    const connect = () => {
+      if (!alive) return;
+      ws = new WebSocket(WS_URL);
+      ws.onopen = () => setWsConnected(true);
+      ws.onclose = () => {
+        setWsConnected(false);
+        if (alive) reconnectTimer = setTimeout(connect, 3000);
+      };
+      ws.onmessage = (evt) => {
+        try {
+          const data = JSON.parse(evt.data);
+          if (data.event === "schedule_changed" && data.schedule) {
+            setFeed((prev) => ({ ...prev, schedule: data.schedule }));
+          }
+          loadFeed();
+          if (data.event === "token_called" || data.event === "token_recalled") {
+            if (category && data.category !== category) return;
+            if (hospitalId && data.hospital_id && data.hospital_id !== hospitalId) return;
+            if (departmentId && data.department_id && data.department_id !== departmentId) return;
+            if (branchId && data.bank_branch_id && data.bank_branch_id !== branchId) return;
+
+            const eid = data.event_id || `${data.token_id}:${data.event}:${data.token_number}`;
+            if (seenEventsRef.current.has(eid)) return;
+            seenEventsRef.current.add(eid);
+
+            setFlash(true);
+            setTimeout(() => setFlash(false), 3500);
+            if (audioRef.current) {
+              announceToken(data, langRef.current, volumeRef.current);
+            }
+          }
+        } catch {
+          loadFeed();
+        }
+      };
+    };
+
+    connect();
+    return () => {
+      alive = false;
+      clearTimeout(reconnectTimer);
+      if (ws) ws.close();
+    };
+  }, [loadFeed, category, hospitalId, departmentId, branchId]);
+
+  const applyFilter = (nextCat, nextHosp, nextDept, nextBranch) => {
+    setCategory(nextCat);
+    setHospitalId(nextHosp);
+    setDepartmentId(nextDept);
+    setBranchId(nextBranch);
+    const sp = {};
+    if (nextCat) sp.category = nextCat;
+    if (nextHosp) sp.hospital = nextHosp;
+    if (nextDept) sp.department = nextDept;
+    if (nextBranch) sp.bank_branch = nextBranch;
+    setSearchParams(sp);
+  };
+
+  const toggleFullscreen = () => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  };
+
+  const current = feed.current;
+  const nextTok = feed.next_token;
+  const isHospitalView = category === "HOSPITAL";
+  const isBankView = category === "BANK";
+
+  const selectedCentreLabel =
+    current?.centre_name ||
+    hospitals.find((h) => h.id === hospitalId)?.name ||
+    (() => {
+      const br = branches.find((b) => b.id === branchId);
+      return br
+        ? `${br.bank_name} — ${br.name}`
+        : isHospitalView
+          ? "Hospital Live Queue Display"
+          : isBankView
+            ? "Bank Live Queue Display"
+            : "SmartQueue Live TV Display";
+    })();
+
+  const statusColor = (status) => {
+    if (status === "SERVING") return "bg-success";
+    if (status === "CALLED") return "bg-primary";
+    if (status === "ARRIVED") return "bg-info text-dark";
+    if (status === "WAITING") return "bg-secondary";
+    if (status === "SKIPPED") return "bg-danger";
+    return "bg-dark";
+  };
+
+  return (
+    <div
+      className="min-vh-100 d-flex flex-column"
+      style={{ background: "#f1f5f9", color: "#0f172a" }}
+    >
+      {/* Top SmartQueue Header */}
+      <header
+        className="px-4 py-3 text-white shadow-sm d-flex flex-wrap justify-content-between align-items-center gap-3"
+        style={{ background: "linear-gradient(135deg, #0f172a 0%, #1e3a8a 60%, #1d4ed8 100%)" }}
+      >
+        <div>
+          <div className="d-flex align-items-center gap-2">
+            <span className="badge bg-warning text-dark fw-bold">
+              <i className="bi bi-tv me-1" /> LIVE TV
+            </span>
+            <h3 className="fw-bold mb-0">{selectedCentreLabel}</h3>
+          </div>
+          <div className="small text-light opacity-75 mt-1">
+            {current?.department_or_service || "View-Only Waiting Area Queue Board · Automatic Voice Announcements"}
+          </div>
+        </div>
+
+        <div className="d-flex flex-wrap align-items-center gap-2">
+          <div className="btn-group btn-group-sm">
+            <Link to="/tv-display" className={`btn ${!category ? "btn-light fw-semibold" : "btn-outline-light"}`} onClick={() => applyFilter("", "", "", "")}>
+              All
+            </Link>
+            <Link to="/tv-display/hospitals" className={`btn ${isHospitalView ? "btn-light fw-semibold" : "btn-outline-light"}`} onClick={() => applyFilter("HOSPITAL", "", "", "")}>
+              Hospitals
+            </Link>
+            <Link to="/tv-display/banks" className={`btn ${isBankView ? "btn-light fw-semibold" : "btn-outline-light"}`} onClick={() => applyFilter("BANK", "", "", "")}>
+              Banks
+            </Link>
+          </div>
+
+          {!isBankView && (
+            <select
+              className="form-select form-select-sm w-auto"
+              value={hospitalId}
+              onChange={(e) => applyFilter("HOSPITAL", e.target.value, "", "")}
+            >
+              <option value="">All Hospitals</option>
+              {hospitals.map((h) => (
+                <option key={h.id} value={h.id}>{h.name}</option>
+              ))}
+            </select>
+          )}
+
+          {hospitalId && departments.length > 0 && (
+            <select
+              className="form-select form-select-sm w-auto"
+              value={departmentId}
+              onChange={(e) => applyFilter("HOSPITAL", hospitalId, e.target.value, "")}
+            >
+              <option value="">All Departments</option>
+              {departments.map((d) => (
+                <option key={d.id} value={d.id}>{d.name}</option>
+              ))}
+            </select>
+          )}
+
+          {!isHospitalView && (
+            <select
+              className="form-select form-select-sm w-auto"
+              value={branchId}
+              onChange={(e) => applyFilter("BANK", "", "", e.target.value)}
+            >
+              <option value="">All Bank Branches</option>
+              {branches.map((br) => (
+                <option key={br.id} value={br.id}>{br.bank_name} — {br.name}</option>
+              ))}
+            </select>
+          )}
+
+          <select
+            className="form-select form-select-sm w-auto"
+            value={lang}
+            onChange={(e) => setLang(e.target.value)}
+            title="Voice Language"
+          >
+            <option value="en">English</option>
+            <option value="te">తెలుగు (Telugu)</option>
+            <option value="hi">हिन्दी (Hindi)</option>
+          </select>
+
+          <input
+            type="range"
+            min="0"
+            max="1"
+            step="0.1"
+            value={volume}
+            onChange={(e) => setVolume(Number(e.target.value))}
+            title={`Volume: ${Math.round(volume * 100)}%`}
+            style={{ width: 64 }}
+          />
+
+          <button
+            type="button"
+            className={`btn btn-sm ${audioEnabled ? "btn-success" : "btn-outline-light"}`}
+            onClick={() => setAudioEnabled((v) => !v)}
+          >
+            <i className={`bi ${audioEnabled ? "bi-volume-up-fill" : "bi-volume-mute-fill"}`} />
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-sm btn-warning fw-semibold"
+            disabled={!current}
+            onClick={() => current && announceToken(current, lang, volume)}
+            title="Announce Again"
+          >
+            <i className="bi bi-megaphone-fill me-1" /> Repeat
+          </button>
+
+          <button type="button" className="btn btn-sm btn-outline-light" onClick={toggleFullscreen} title="Fullscreen">
+            <i className="bi bi-arrows-fullscreen" />
+          </button>
+          <Link to="/" className="btn btn-sm btn-outline-light">Home</Link>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="container-fluid p-4 flex-grow-1">
+        {feed.schedule?.state === "LUNCH_BREAK" ? (
+          <div className="sq-card p-5 text-center mx-auto my-5 border-warning border-2" style={{ maxWidth: 760 }}>
+            <div className="display-1 mb-3"><i className="bi bi-cup-hot-fill text-warning" /></div>
+            <h1 className="display-3 fw-bold text-warning mb-3">Lunch Break</h1>
+            <p className="fs-4 text-muted mb-3">{feed.schedule.message}</p>
+            <span className="badge bg-warning text-dark fs-6 px-3 py-2">
+              {feed.waiting.length} Waiting Token(s) Safely Preserved · Resumes at 1:30 PM IST
+            </span>
+          </div>
+        ) : feed.schedule?.state === "SERVICE_CLOSED" ? (
+          <div className="sq-card p-5 text-center mx-auto my-5 border-danger border-2" style={{ maxWidth: 760 }}>
+            <div className="display-1 mb-3"><i className="bi bi-door-closed-fill text-danger" /></div>
+            <h1 className="display-3 fw-bold text-danger mb-3">Service Closed</h1>
+            <p className="fs-4 text-muted mb-0">{feed.schedule.message}</p>
+          </div>
+        ) : (
+          <div className="row g-4">
+            {/* Left: Giant Current & Next Token Cards */}
+            <div className="col-lg-5 d-flex flex-column gap-4">
+              <div
+                className="sq-card p-4 text-center flex-grow-1 d-flex flex-column justify-content-center"
+                style={{
+                  borderWidth: flash ? 4 : 2,
+                  borderColor: flash ? "#2563eb" : "#bfdbfe",
+                  background: flash ? "#eff6ff" : "#ffffff",
+                  transition: "all 0.25s ease",
+                }}
+              >
+                <div className="text-uppercase fw-bold text-primary fs-5 mb-2">
+                  {flash ? "🔔 NOW CALLING" : "CURRENT TOKEN / NOW SERVING"}
+                </div>
+                {current ? (
+                  <>
+                    <div
+                      className="fw-bold tabular-nums text-primary"
+                      style={{ fontSize: "clamp(4rem, 9vw, 7.5rem)", lineHeight: 1 }}
+                    >
+                      {current.token_number}
+                    </div>
+                    <div className="mt-2">
+                      <span className={`badge fs-6 px-3 py-2 ${statusColor(current.status)}`}>
+                        {current.status}
+                      </span>
+                    </div>
+                    <div className="mt-3 fs-4 fw-bold text-dark">
+                      {current.customer_name || "Customer"}
+                    </div>
+                    <div className="fs-5 text-secondary mt-1">
+                      <i className="bi bi-arrow-right-circle-fill text-success me-2" />
+                      <strong>{current.counter_label}</strong>
+                    </div>
+                    <div className="small text-muted mt-1">
+                      {current.centre_name} · {current.department_or_service}
+                    </div>
+                  </>
+                ) : (
+                  <div className="py-5 text-muted fs-4">Waiting for next token call...</div>
+                )}
+              </div>
+
+              <div className="sq-card p-4 text-center border-warning border-2 bg-warning bg-opacity-10">
+                <div className="text-uppercase fw-bold text-dark small mb-1">NEXT TOKEN</div>
+                {nextTok ? (
+                  <div className="d-flex justify-content-center align-items-center gap-3">
+                    <span className="display-5 fw-bold tabular-nums text-dark">{nextTok.token_number}</span>
+                    <div className="text-start small">
+                      <div className="fw-bold">{nextTok.customer_name}</div>
+                      <div className="text-muted">{nextTok.department_or_service}</div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="text-muted fw-semibold">No waiting tokens</div>
+                )}
+              </div>
+            </div>
+
+            {/* Right: Waiting Queue Table + Completed / Skipped */}
+            <div className="col-lg-7 d-flex flex-column gap-4">
+              <div className="sq-card p-4 flex-grow-1">
+                <h5 className="fw-bold mb-3 text-primary">
+                  <i className="bi bi-list-ol me-2" />
+                  Live Queue Board ({feed.waiting.length} Waiting)
+                </h5>
+                <div className="table-responsive">
+                  <table className="table table-hover align-middle mb-0">
+                    <thead className="table-light">
+                      <tr>
+                        <th>Token</th>
+                        <th>{isBankView ? "Customer" : "Patient / Customer"}</th>
+                        <th>{isBankView ? "Service" : "Department / Service"}</th>
+                        <th>{isBankView ? "Counter" : "Doctor / Counter"}</th>
+                        <th>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {[...(feed.now_serving || []), ...(feed.now_calling || []), ...(feed.waiting || [])].length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="text-center text-muted py-4">
+                            No active tokens in this queue today.
+                          </td>
+                        </tr>
+                      ) : (
+                        [...(feed.now_serving || []), ...(feed.now_calling || []), ...(feed.waiting || [])].map((t, i) => (
+                          <tr key={t.id} className={t.status === "SERVING" ? "table-success" : t.status === "CALLED" ? "table-primary" : i === 0 ? "table-warning" : ""}>
+                            <td className="fw-bold fs-5 tabular-nums">{t.token_number}</td>
+                            <td className="fw-semibold">{t.customer_name || "—"}</td>
+                            <td>{t.department_or_service}</td>
+                            <td>{t.counter_label}</td>
+                            <td>
+                              <span className={`badge ${statusColor(t.status)}`}>
+                                {t.id === nextTok?.id && t.status === "WAITING" ? "NEXT" : t.status}
+                              </span>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className="row g-3">
+                <div className="col-md-6">
+                  <div className="sq-card p-3 h-100">
+                    <h6 className="fw-bold text-success mb-2">
+                      <i className="bi bi-check2-circle me-1" />Completed ({(feed.completed || []).length})
+                    </h6>
+                    <div className="d-flex flex-wrap gap-1">
+                      {(feed.completed || []).length === 0 ? (
+                        <span className="small text-muted">None yet</span>
+                      ) : (
+                        feed.completed.map((t) => (
+                          <span key={t.id} className="badge bg-success fs-6 px-2 py-1">{t.token_number}</span>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                </div>
+                <div className="col-md-6">
+                  <div className="sq-card p-3 h-100">
+                    <h6 className="fw-bold text-danger mb-2">
+                      <i className="bi bi-skip-forward me-1" />Skipped ({(feed.skipped || []).length})
+                    </h6>
+                    <div className="d-flex flex-wrap gap-1">
+                      {(feed.skipped || []).length === 0 ? (
+                        <span className="small text-muted">None</span>
+                      ) : (
+                        feed.skipped.map((t) => (
+                          <span key={t.id} className="badge bg-danger fs-6 px-2 py-1">{t.token_number}</span>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* Scrolling Ticker & IST Footer */}
+      <footer className="px-4 py-2 bg-dark text-light d-flex flex-wrap justify-content-between align-items-center gap-2 small">
+        <span>
+          <i className={`bi bi-circle-fill me-1 ${wsConnected ? "text-success" : "text-warning"}`} />
+          {wsConnected ? "Live WebSocket Connected (View-Only Display)" : "Reconnecting..."}
+        </span>
+        <span className="text-warning fw-medium">
+          Please keep your digital QR token ready when your number is announced.
+        </span>
+        <span className="tabular-nums fw-bold text-white">
+          {feed.schedule?.display_date_ist || now.toLocaleDateString()} ·{" "}
+          {now.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" })} IST
+        </span>
+      </footer>
+    </div>
+  );
+}
