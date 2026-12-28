@@ -52,6 +52,14 @@ class CustomerLoginView(TokenObtainPairView):
     throttle_classes = [LoginThrottle]
     serializer_class = RoleTokenObtainPairSerializer
 
+    def post(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        payload = dict(serializer.validated_data)
+        if "user" not in payload or not payload["user"]:
+            payload["user"] = UserSerializer(serializer.user).data
+        return Response(payload, status=status.HTTP_200_OK)
+
 
 class AdminLoginView(TokenObtainPairView):
     permission_classes = [AllowAny]

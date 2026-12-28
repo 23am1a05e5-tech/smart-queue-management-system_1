@@ -14,7 +14,7 @@ import { TVDisplayPage } from "./pages/TVDisplayPage";
 function Protected({ roles, children }) {
   const { user, loading, isAuthenticated } = useAuth();
   if (loading) return <div className="p-5 text-center">Loading SmartQueue...</div>;
-  if (!isAuthenticated) return <Navigate to="/login" replace />;
+  if (!isAuthenticated || !user?.role) return <Navigate to="/login" replace />;
   if (roles && !roles.includes(user.role)) return <Navigate to="/" replace />;
   return children;
 }

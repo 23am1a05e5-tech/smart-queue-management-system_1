@@ -156,6 +156,9 @@ class RoleTokenObtainPairSerializer(TokenObtainPairSerializer):
             raise serializers.ValidationError({"detail": "This account has been deactivated. Contact administrator."})
         if not user.check_password(password):
             raise serializers.ValidationError({"detail": "Incorrect password. Please try again."})
+        if not user.role:
+            user.role = UserRole.CUSTOMER
+            user.save(update_fields=["role"])
         attrs["email"] = user.email
         data = super().validate(attrs)
         data["user"] = UserSerializer(user).data

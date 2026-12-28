@@ -20,6 +20,10 @@ function BaseLoginForm({ title, subtitle, endpoint, icon, accent = "primary" }) 
     setBusy(true);
     try {
       const user = await login(email.trim(), password, endpoint);
+      if (!user || !user.role) {
+        setError("Login succeeded, but account role could not be verified. Please try again.");
+        return;
+      }
       navigate(getRoleHome(user.role), { replace: true });
     } catch (err) {
       setError(getErrorMsg(err, "Login failed."));
