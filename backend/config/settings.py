@@ -23,6 +23,13 @@ if os.getenv("VERCEL") or os.getenv("VERCEL_URL"):
 for _vercel_host in (os.getenv("VERCEL_URL"), os.getenv("VERCEL_PROJECT_PRODUCTION_URL")):
     if _vercel_host and _vercel_host not in ALLOWED_HOSTS:
         ALLOWED_HOSTS.append(_vercel_host)
+# Automatically allow Render public domains
+_render_host = os.getenv("RENDER_EXTERNAL_HOSTNAME")
+if _render_host:
+    if ".onrender.com" not in ALLOWED_HOSTS:
+        ALLOWED_HOSTS.append(".onrender.com")
+    if _render_host not in ALLOWED_HOSTS:
+        ALLOWED_HOSTS.append(_render_host)
 
 
 INSTALLED_APPS = [
@@ -158,6 +165,10 @@ USE_TZ = True
 
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+FRONTEND_DIST_DIR = BASE_DIR.parent / "frontend" / "dist"
+if (FRONTEND_DIST_DIR / "assets").is_dir():
+    STATICFILES_DIRS = [FRONTEND_DIST_DIR / "assets"]
+WHITENOISE_ROOT = FRONTEND_DIST_DIR if FRONTEND_DIST_DIR.is_dir() else None
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
@@ -213,5 +224,12 @@ CORS_ALLOW_CREDENTIALS = True
 CSRF_TRUSTED_ORIGINS = list(CORS_ALLOWED_ORIGINS)
 if os.getenv("VERCEL") or os.getenv("VERCEL_URL"):
     CSRF_TRUSTED_ORIGINS.append("https://*.vercel.app")
+if _render_host:
+    _r_origin = f"https://{_render_host}"
+    if _r_origin not in CORS_ALLOWED_ORIGINS:
+        CORS_ALLOWED_ORIGINS.append(_r_origin)
+    if _r_origin not in CSRF_TRUSTED_ORIGINS:
+        CSRF_TRUSTED_ORIGINS.append(_r_origin)
+    CSRF_TRUSTED_ORIGINS.append("https://*.onrender.com")
 
 QR_SIGNING_SECRET = os.getenv("QR_SIGNING_SECRET", SECRET_KEY)

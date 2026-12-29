@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 380" role="img" aria-label="Service Closed Night Illustration">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#1e293b"/>
+    </linearGradient>
+    <linearGradient id="glow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ef4444"/>
+      <stop offset="100%" stop-color="#b91c1c"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="380" rx="20" fill="url(#sky)"/>
+  <circle cx="670" cy="86" r="42" fill="#fde68a" opacity="0.95"/>
+  <circle cx="688" cy="76" r="36" fill="#0f172a"/>
+  <circle cx="140" cy="70" r="2.5" fill="#e2e8f0" opacity="0.8"/>
+  <circle cx="220" cy="110" r="2" fill="#e2e8f0" opacity="0.7"/>
+  <circle cx="530" cy="65" r="2.5" fill="#e2e8f0" opacity="0.8"/>
+  <circle cx="430" cy="95" r="1.8" fill="#e2e8f0" opacity="0.6"/>
+  <rect x="260" y="145" width="280" height="190" rx="12" fill="#334155"/>
+  <rect x="242" y="132" width="316" height="22" rx="6" fill="#475569"/>
+  <rect x="366" y="255" width="68" height="80" rx="6" fill="#0f172a"/>
+  <rect x="295" y="185" width="44" height="38" rx="4" fill="#fbbf24" opacity="0.35"/>
+  <rect x="378" y="185" width="44" height="38" rx="4" fill="#fbbf24" opacity="0.25"/>
+  <rect x="461" y="185" width="44" height="38" rx="4" fill="#fbbf24" opacity="0.35"/>
+  <rect x="322" y="268" width="156" height="44" rx="10" fill="url(#glow)" opacity="0.95"/>
+  <text x="400" y="297" text-anchor="middle" font-family="system-ui,Segoe UI,Arial,sans-serif" font-size="22" font-weight="800" fill="#ffffff" letter-spacing="3">CLOSED</text>
+  <rect x="0" y="335" width="800" height="45" fill="#020617" opacity="0.5"/>
+</svg>

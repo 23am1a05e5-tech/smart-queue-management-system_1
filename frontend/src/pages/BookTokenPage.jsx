@@ -84,6 +84,8 @@ export function BookTokenPage() {
   const [loadingDoctors, setLoadingDoctors] = useState(false);
   const [selectedDoctor, setSelectedDoctor] = useState("");
 
+  const [banks, setBanks] = useState([]);
+  const [selectedBank, setSelectedBank] = useState("");
   const [branches, setBranches] = useState([]);
   const [selectedBranch, setSelectedBranch] = useState("");
   const [loadingBranches, setLoadingBranches] = useState(false);
@@ -155,8 +157,7 @@ export function BookTokenPage() {
     let active = true;
     const params = { category, booking_date: bookingDate };
     if (category === "HOSPITAL") {
-      if (!selectedHospital) { setLiveSlots([]); return () => { active = false; }; }
-      params.hospital = selectedHospital;
+      if (selectedHospital) params.hospital = selectedHospital;
       if (selectedDept) params.department = selectedDept;
       if (selectedDoctor) params.doctor = selectedDoctor;
     } else {
@@ -180,9 +181,10 @@ export function BookTokenPage() {
 
   useEffect(() => {
     let active = true;
-    if (!stateId) { setCities([]); return () => { active = false; }; }
+    const params = { is_active: "true" };
+    if (stateId) params.state = stateId;
     api
-      .get("/locations/cities/", { params: { state: stateId, is_active: "true" } })
+      .get("/locations/cities/", { params })
       .then((r) => { if (active) setCities(Array.isArray(r.data) ? r.data : r.data.results || []); })
       .catch(() => { if (active) setCities([]); });
     return () => { active = false; };
@@ -190,9 +192,10 @@ export function BookTokenPage() {
 
   useEffect(() => {
     let active = true;
-    if (!cityId) { setAreas([]); return () => { active = false; }; }
+    const params = { is_active: "true" };
+    if (cityId) params.city = cityId;
     api
-      .get("/locations/areas/", { params: { city: cityId, is_active: "true" } })
+      .get("/locations/areas/", { params })
       .then((r) => { if (active) setAreas(Array.isArray(r.data) ? r.data : r.data.results || []); })
       .catch(() => { if (active) setAreas([]); });
     return () => { active = false; };
@@ -212,6 +215,11 @@ export function BookTokenPage() {
         .catch(() => { if (active) setHospitals([]); })
         .finally(() => { if (active) setLoadingHospitals(false); });
     } else {
+      api
+        .get("/banks/", { params: { is_active: "true" } })
+        .then((r) => { if (active) setBanks(Array.isArray(r.data) ? r.data : r.data.results || []); })
+        .catch(() => { if (active) setBanks([]); });
+      if (selectedBank) q.bank = selectedBank;
       setLoadingBranches(true);
       api
         .get("/banks/branches/", { params: q })
@@ -220,7 +228,7 @@ export function BookTokenPage() {
         .finally(() => { if (active) setLoadingBranches(false); });
     }
     return () => { active = false; };
-  }, [category, stateId, cityId, areaId]);
+  }, [category, stateId, cityId, areaId, selectedBank]);
 
   const clearFilters = () => {
     setCountry("");
@@ -234,6 +242,7 @@ export function BookTokenPage() {
     setSelectedDoctor("");
     setDepartments([]);
     setDoctors([]);
+    setSelectedBank("");
     setSelectedBranch("");
     setSelectedBankService("");
     setBankServices([]);
@@ -243,11 +252,11 @@ export function BookTokenPage() {
 
   useEffect(() => {
     let active = true;
-    setSelectedDept(""); setSelectedDoctor(""); setDoctors([]);
-    if (!selectedHospital) { setDepartments([]); return () => { active = false; }; }
+    const q = { is_active: "true" };
+    if (selectedHospital) q.hospital = selectedHospital;
     setLoadingDepts(true);
     api
-      .get("/hospitals/departments/", { params: { hospital: selectedHospital, is_active: "true" } })
+      .get("/hospitals/departments/", { params: q })
       .then((r) => { if (active) setDepartments(Array.isArray(r.data) ? r.data : r.data.results || []); })
       .catch(() => { if (active) setDepartments([]); })
       .finally(() => { if (active) setLoadingDepts(false); });
@@ -256,31 +265,31 @@ export function BookTokenPage() {
 
   useEffect(() => {
     let active = true;
-    setSelectedDoctor("");
-    if (!selectedDept) { setDoctors([]); return () => { active = false; }; }
+    const q = { is_available: "true" };
+    if (selectedDept) q.department = selectedDept;
+    else if (selectedHospital) q.hospital = selectedHospital;
     setLoadingDoctors(true);
     api
-      .get("/hospitals/doctors/", { params: { department: selectedDept, is_available: "true" } })
+      .get("/hospitals/doctors/", { params: q })
       .then((r) => { if (active) setDoctors(Array.isArray(r.data) ? r.data : r.data.results || []); })
       .catch(() => { if (active) setDoctors([]); })
       .finally(() => { if (active) setLoadingDoctors(false); });
     return () => { active = false; };
-  }, [selectedDept]);
+  }, [selectedHospital, selectedDept]);
 
   useEffect(() => {
     let active = true;
-    setSelectedBankService("");
-    if (!selectedBranch) { setBankServices([]); return () => { active = false; }; }
-    const br = branches.find((b) => b.id === selectedBranch);
-    if (!br) return () => { active = false; };
+    const q = { is_active: "true" };
+    if (selectedBranch) q.for_branch = selectedBranch;
+    else if (selectedBank) q.bank = selectedBank;
     setLoadingBankServices(true);
     api
-      .get("/banks/services/", { params: { for_branch: selectedBranch, is_active: "true" } })
+      .get("/banks/services/", { params: q })
       .then((r) => { if (active) setBankServices(r.data.results || r.data); })
       .catch(() => { if (active) setBankServices([]); })
       .finally(() => { if (active) setLoadingBankServices(false); });
     return () => { active = false; };
-  }, [selectedBranch, branches]);
+  }, [selectedBranch, selectedBank]);
 
   const handleBook = async (e) => {
     e.preventDefault();
@@ -369,7 +378,6 @@ export function BookTokenPage() {
               <select
                 className="form-select"
                 value={cityId}
-                disabled={!stateId}
                 onChange={(e) => {
                   setCityId(e.target.value);
                   setAreaId("");
@@ -377,8 +385,8 @@ export function BookTokenPage() {
                   setSelectedBranch("");
                 }}
               >
-                <option value="">{stateId ? "All Cities" : "Select State first"}</option>
-                {cities.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                <option value="">All Cities ({cities.length})</option>
+                {cities.map((c) => <option key={c.id} value={c.id}>{c.name}{stateId ? "" : ` (${c.state_name})`}</option>)}
               </select>
             </div>
             <div className="col-sm-6 col-lg-2">
@@ -386,15 +394,14 @@ export function BookTokenPage() {
               <select
                 className="form-select"
                 value={areaId}
-                disabled={!cityId}
                 onChange={(e) => {
                   setAreaId(e.target.value);
                   setSelectedHospital("");
                   setSelectedBranch("");
                 }}
               >
-                <option value="">{cityId ? "All Areas" : "Select City first"}</option>
-                {areas.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                <option value="">All Areas ({areas.length})</option>
+                {areas.map((a) => <option key={a.id} value={a.id}>{a.name}{cityId ? "" : ` (${a.city_name})`}</option>)}
               </select>
             </div>
             <div className="col-sm-6 col-lg-2">
@@ -457,38 +464,93 @@ export function BookTokenPage() {
               </div>
               <div className="col-md-4">
                 <label className="form-label small fw-semibold">Department</label>
-                <select className="form-select" value={selectedDept} disabled={!selectedHospital || loadingDepts} onChange={(e) => setSelectedDept(e.target.value)} required>
+                <select
+                  className="form-select"
+                  value={selectedDept}
+                  disabled={loadingDepts}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    setSelectedDept(id);
+                    setSelectedDoctor("");
+                    const found = departments.find((d) => d.id === id);
+                    if (found && !selectedHospital) setSelectedHospital(found.hospital);
+                  }}
+                  required
+                >
                   <option value="">
-                    {!selectedHospital
-                      ? "Select hospital first"
-                      : loadingDepts
-                        ? "Loading departments..."
-                        : departments.length === 0
-                          ? "No active departments found"
-                          : `Choose Department (${departments.length})`}
+                    {loadingDepts
+                      ? "Loading departments..."
+                      : departments.length === 0
+                        ? "No active departments found"
+                        : `Choose Department (${departments.length})`}
                   </option>
-                  {departments.map((d) => <option key={d.id} value={d.id}>{d.name} (~{d.avg_consultation_minutes}m)</option>)}
+                  {departments.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}{selectedHospital ? "" : ` — ${d.hospital_name}`} (~{d.avg_consultation_minutes}m)
+                    </option>
+                  ))}
                 </select>
               </div>
               <div className="col-md-4">
                 <label className="form-label small fw-semibold">Doctor (optional)</label>
-                <select className="form-select" value={selectedDoctor} disabled={!selectedDept || loadingDoctors} onChange={(e) => setSelectedDoctor(e.target.value)}>
+                <select
+                  className="form-select"
+                  value={selectedDoctor}
+                  disabled={loadingDoctors}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    setSelectedDoctor(id);
+                    const found = doctors.find((d) => d.id === id);
+                    if (found) {
+                      if (!selectedHospital) setSelectedHospital(found.hospital);
+                      if (!selectedDept) setSelectedDept(found.department);
+                    }
+                  }}
+                >
                   <option value="">
-                    {!selectedDept
-                      ? "Select department first"
-                      : loadingDoctors
-                        ? "Loading doctors..."
-                        : "Any Available Doctor"}
+                    {loadingDoctors
+                      ? "Loading doctors..."
+                      : `Any Available Doctor (${doctors.length})`}
                   </option>
-                  {doctors.map((d) => <option key={d.id} value={d.id}>{d.name} ({d.qualification})</option>)}
+                  {doctors.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name} ({d.qualification}){selectedDept ? "" : ` — ${d.department_name}`}
+                    </option>
+                  ))}
                 </select>
               </div>
             </div>
           ) : (
             <div className="row g-3 mb-3">
-              <div className="col-md-6">
+              <div className="col-md-4">
+                <label className="form-label small fw-semibold">Select Bank</label>
+                <select
+                  className="form-select"
+                  value={selectedBank}
+                  onChange={(e) => {
+                    setSelectedBank(e.target.value);
+                    setSelectedBranch("");
+                    setSelectedBankService("");
+                  }}
+                >
+                  <option value="">All Banks ({banks.length})</option>
+                  {banks.map((bk) => (
+                    <option key={bk.id} value={bk.id}>{bk.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="col-md-4">
                 <label className="form-label small fw-semibold">Select Bank Branch</label>
-                <select className="form-select" value={selectedBranch} onChange={(e) => setSelectedBranch(e.target.value)} required disabled={loadingBranches}>
+                <select
+                  className="form-select"
+                  value={selectedBranch}
+                  onChange={(e) => {
+                    setSelectedBranch(e.target.value);
+                    setSelectedBankService("");
+                  }}
+                  required
+                  disabled={loadingBranches}
+                >
                   <option value="">
                     {loadingBranches
                       ? "Loading branches..."
@@ -508,21 +570,33 @@ export function BookTokenPage() {
                   </div>
                 )}
               </div>
-              <div className="col-md-6">
+              <div className="col-md-4">
                 <label className="form-label small fw-semibold">Banking Service</label>
-                <select className="form-select" value={selectedBankService} disabled={!selectedBranch || loadingBankServices} onChange={(e) => setSelectedBankService(e.target.value)} required>
+                <select
+                  className="form-select"
+                  value={selectedBankService}
+                  disabled={loadingBankServices}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    setSelectedBankService(id);
+                    const found = bankServices.find((s) => s.id === id);
+                    if (found) {
+                      if (!selectedBank) setSelectedBank(found.bank);
+                      if (found.branch && !selectedBranch) setSelectedBranch(found.branch);
+                    }
+                  }}
+                  required
+                >
                   <option value="">
-                    {!selectedBranch
-                      ? "Select branch first"
-                      : loadingBankServices
-                        ? "Loading services..."
-                        : bankServices.length === 0
-                          ? "No services configured for this branch"
-                          : `Choose Service (${bankServices.length})`}
+                    {loadingBankServices
+                      ? "Loading services..."
+                      : bankServices.length === 0
+                        ? "No services configured"
+                        : `Choose Service (${bankServices.length})`}
                   </option>
                   {bankServices.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.name} (~{s.avg_service_minutes}m)
+                      {s.name}{selectedBank ? "" : ` — ${s.bank_name}`} (~{s.avg_service_minutes}m)
                     </option>
                   ))}
                 </select>

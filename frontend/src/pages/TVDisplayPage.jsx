@@ -457,19 +457,49 @@ export function TVDisplayPage({ defaultCategory = "" }) {
       {/* Main Content */}
       <main className="container-fluid p-4 flex-grow-1">
         {feed.schedule?.state === "LUNCH_BREAK" ? (
-          <div className="sq-card p-5 text-center mx-auto my-5 border-warning border-2" style={{ maxWidth: 760 }}>
-            <div className="display-1 mb-3"><i className="bi bi-cup-hot-fill text-warning" /></div>
-            <h1 className="display-3 fw-bold text-warning mb-3">Lunch Break</h1>
-            <p className="fs-4 text-muted mb-3">{feed.schedule.message}</p>
+          <div className="sq-card p-4 p-md-5 text-center mx-auto my-3 border-warning border-2" style={{ maxWidth: 820 }}>
+            <img
+              src="/tv/lunch.jpg"
+              alt="Lunch Break"
+              className="img-fluid rounded-4 shadow-sm mb-3"
+              style={{ maxHeight: 320, width: "100%", objectFit: "cover" }}
+            />
+            <h1 className="display-4 fw-bold text-warning mb-2">
+              <i className="bi bi-cup-hot-fill me-2" />Lunch Break
+            </h1>
+            <p className="fs-5 text-muted mb-3">{feed.schedule.message}</p>
             <span className="badge bg-warning text-dark fs-6 px-3 py-2">
               {feed.waiting.length} Waiting Token(s) Safely Preserved · Resumes at 1:30 PM IST
             </span>
           </div>
+        ) : feed.schedule?.state === "DINNER_BREAK" ? (
+          <div className="sq-card p-4 p-md-5 text-center mx-auto my-3 border-warning border-2" style={{ maxWidth: 820 }}>
+            <img
+              src="/tv/dinner.jpg"
+              alt="Night Dinner Time"
+              className="img-fluid rounded-4 shadow-sm mb-3"
+              style={{ maxHeight: 320, width: "100%", objectFit: "cover" }}
+            />
+            <h1 className="display-4 fw-bold text-warning mb-2">
+              <i className="bi bi-moon-stars-fill me-2" />Night Dinner Time
+            </h1>
+            <p className="fs-5 text-muted mb-3">{feed.schedule.message}</p>
+            <span className="badge bg-warning text-dark fs-6 px-3 py-2">
+              7:30 PM – 8:30 PM IST · {feed.waiting.length} Waiting Token(s) Safely Preserved
+            </span>
+          </div>
         ) : feed.schedule?.state === "SERVICE_CLOSED" ? (
-          <div className="sq-card p-5 text-center mx-auto my-5 border-danger border-2" style={{ maxWidth: 760 }}>
-            <div className="display-1 mb-3"><i className="bi bi-door-closed-fill text-danger" /></div>
-            <h1 className="display-3 fw-bold text-danger mb-3">Service Closed</h1>
-            <p className="fs-4 text-muted mb-0">{feed.schedule.message}</p>
+          <div className="sq-card p-4 p-md-5 text-center mx-auto my-3 border-danger border-2" style={{ maxWidth: 820 }}>
+            <img
+              src="/tv/closed.svg"
+              alt="Service Closed"
+              className="img-fluid rounded-4 shadow-sm mb-3"
+              style={{ maxHeight: 320, width: "100%", objectFit: "cover" }}
+            />
+            <h1 className="display-4 fw-bold text-danger mb-2">
+              <i className="bi bi-door-closed-fill me-2" />{feed.schedule.label || "Service Closed"}
+            </h1>
+            <p className="fs-5 text-muted mb-0">{feed.schedule.message}</p>
           </div>
         ) : (
           <div className="row g-4">
@@ -484,6 +514,14 @@ export function TVDisplayPage({ defaultCategory = "" }) {
                   transition: "all 0.25s ease",
                 }}
               >
+                <div className="mb-2 d-flex justify-content-center">
+                  <img
+                    src="/tv/open.jpg"
+                    alt="Service Open Digital Token"
+                    className="rounded-3 shadow-sm border"
+                    style={{ maxHeight: 110, objectFit: "cover" }}
+                  />
+                </div>
                 <div className="text-uppercase fw-bold text-primary fs-5 mb-2">
                   {flash ? "🔔 NOW CALLING" : "CURRENT TOKEN / NOW SERVING"}
                 </div>

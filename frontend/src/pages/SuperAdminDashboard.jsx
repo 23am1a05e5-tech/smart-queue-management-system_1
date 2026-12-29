@@ -123,6 +123,15 @@ export function SuperAdminDashboard() {
       loadAll();
     } catch (err) { setMsg(getErrorMsg(err)); }
   };
+  const editLocation = async (resource, item) => {
+    const nextName = window.prompt(`Rename "${item.name}":`, item.name);
+    if (!nextName || !nextName.trim() || nextName.trim() === item.name) return;
+    try {
+      await api.patch(`/locations/${resource}/${item.id}/`, { name: nextName.trim() });
+      setMsg(`Updated "${item.name}" to "${nextName.trim()}".`);
+      loadAll();
+    } catch (err) { setMsg(getErrorMsg(err)); }
+  };
   const deleteLocation = async (resource, item) => {
     if (!window.confirm(`Delete "${item.name}"?`)) return;
     try {
@@ -364,6 +373,7 @@ export function SuperAdminDashboard() {
                   <div key={co.id} className="border-bottom py-1 d-flex justify-content-between align-items-center gap-1">
                     <span className={co.is_active ? "" : "text-muted text-decoration-line-through"}>{co.name}</span>
                     <span className="text-nowrap">
+                      <button type="button" className="btn btn-link btn-sm text-secondary p-0 me-2" onClick={() => editLocation("countries", co)}>Edit</button>
                       <button type="button" className="btn btn-link btn-sm p-0 me-2" onClick={() => toggleLocationActive("countries", co)}>{co.is_active ? "Disable" : "Enable"}</button>
                       <button type="button" className="btn btn-link btn-sm text-danger p-0" onClick={() => deleteLocation("countries", co)}>Del</button>
                     </span>
@@ -389,6 +399,7 @@ export function SuperAdminDashboard() {
                   <div key={s.id} className="border-bottom py-1 d-flex justify-content-between align-items-center gap-1">
                     <span className={s.is_active ? "" : "text-muted text-decoration-line-through"}>{s.name}</span>
                     <span className="text-nowrap">
+                      <button type="button" className="btn btn-link btn-sm text-secondary p-0 me-2" onClick={() => editLocation("states", s)}>Edit</button>
                       <button type="button" className="btn btn-link btn-sm p-0 me-2" onClick={() => toggleLocationActive("states", s)}>{s.is_active ? "Disable" : "Enable"}</button>
                       <button type="button" className="btn btn-link btn-sm text-danger p-0" onClick={() => deleteLocation("states", s)}>Del</button>
                     </span>
@@ -411,6 +422,7 @@ export function SuperAdminDashboard() {
                   <div key={c.id} className="border-bottom py-1 d-flex justify-content-between align-items-center gap-1">
                     <span className={c.is_active ? "" : "text-muted text-decoration-line-through"}>{c.name} ({c.state_name})</span>
                     <span className="text-nowrap">
+                      <button type="button" className="btn btn-link btn-sm text-secondary p-0 me-2" onClick={() => editLocation("cities", c)}>Edit</button>
                       <button type="button" className="btn btn-link btn-sm p-0 me-2" onClick={() => toggleLocationActive("cities", c)}>{c.is_active ? "Disable" : "Enable"}</button>
                       <button type="button" className="btn btn-link btn-sm text-danger p-0" onClick={() => deleteLocation("cities", c)}>Del</button>
                     </span>
@@ -433,6 +445,7 @@ export function SuperAdminDashboard() {
                   <div key={a.id} className="border-bottom py-1 d-flex justify-content-between align-items-center gap-1">
                     <span className={a.is_active ? "" : "text-muted text-decoration-line-through"}>{a.name} ({a.city_name})</span>
                     <span className="text-nowrap">
+                      <button type="button" className="btn btn-link btn-sm text-secondary p-0 me-2" onClick={() => editLocation("areas", a)}>Edit</button>
                       <button type="button" className="btn btn-link btn-sm p-0 me-2" onClick={() => toggleLocationActive("areas", a)}>{a.is_active ? "Disable" : "Enable"}</button>
                       <button type="button" className="btn btn-link btn-sm text-danger p-0" onClick={() => deleteLocation("areas", a)}>Del</button>
                     </span>

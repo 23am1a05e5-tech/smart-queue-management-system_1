@@ -72,17 +72,17 @@ def _hospital_break_ranges():
     cfg = QueueConfig.get_solo()
     ls = _parse_hhmm_min(cfg.lunch_start_time, 12 * 60 + 30)
     le = _parse_hhmm_min(cfg.lunch_end_time, 13 * 60 + 30)
-    return [(ls, le), (19 * 60 + 30, 20 * 60 + 30)]
+    return [(ls, le)]
 
 
 def _build_hospital_session_slots(step_minutes=30):
-    """Generate 30-min hospital slots across morning (8:00-12:30), afternoon (13:30-19:30), evening (20:30-21:30)."""
+    """Generate 30-min hospital slots across morning (8:00-12:30) and afternoon/evening (13:30-21:30), including 7:30-8:30 PM."""
     cfg = QueueConfig.get_solo()
     ls = _parse_hhmm_min(cfg.lunch_start_time, 12 * 60 + 30)
     le = _parse_hhmm_min(cfg.lunch_end_time, 13 * 60 + 30)
     cl = _parse_hhmm_min(cfg.closing_time, 21 * 60 + 30)
     step = max(15, int(step_minutes or 30))
-    sessions = [(8 * 60, ls), (le, 19 * 60 + 30), (20 * 60 + 30, cl)]
+    sessions = [(8 * 60, ls), (le, cl)]
     out = []
     for s_start, s_end in sessions:
         cur = s_start
@@ -160,20 +160,12 @@ class DigitalTokenViewSet(viewsets.ReadOnlyModelViewSet):
                 counts_qs = counts_qs.filter(hospital_id=hospital_id)
             if dept_id:
                 counts_qs = counts_qs.filter(department_id=dept_id)
+            slot_labels = _build_hospital_session_slots(30)
             if doctor_id:
                 counts_qs = counts_qs.filter(doctor_id=doctor_id)
-                avails = list(DoctorAvailability.objects.filter(doctor_id=doctor_id))
-                if avails:
-                    built = []
-                    breaks = _hospital_break_ranges()
-                    for av in avails:
-                        built.extend(_build_range_slots(av.start_time, av.end_time, av.slot_duration_minutes, skip_ranges=breaks))
-                    slot_labels = list(dict.fromkeys(built)) or _build_hospital_session_slots(30)
-                    capacity = avails[0].max_tokens_per_slot or 5
-                else:
-                    slot_labels = _build_hospital_session_slots(30)
-            elif hospital_id:
-                slot_labels = _build_hospital_session_slots(30)
+                av = DoctorAvailability.objects.filter(doctor_id=doctor_id).first()
+                if av and av.max_tokens_per_slot:
+                    capacity = av.max_tokens_per_slot
         elif category == TokenCategory.BANK:
             branch_id = request.query_params.get("bank_branch")
             service_id = request.query_params.get("bank_service")
