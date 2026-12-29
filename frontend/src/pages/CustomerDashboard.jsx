@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import api, { WS_URL, getErrorMsg } from "../services/api";
+import { playNotificationChime, unlockAudio } from "../services/announce";
 import { DashboardLayout } from "../layouts/DashboardLayout";
 import { StatCard, StatusBadge, TokenReceiptModal } from "../components/Common";
 
@@ -10,7 +11,15 @@ export function CustomerDashboard() {
   const [stats, setStats] = useState({});
   const [schedule, setSchedule] = useState(null);
   const [receipt, setReceipt] = useState(null);
+  const [soundOn, setSoundOn] = useState(false);
+  const [liveCall, setLiveCall] = useState(null);
+  const [nowMs, setNowMs] = useState(Date.now());
   const [msg, setMsg] = useState("");
+  const myTokenIdsRef = useRef(new Set());
+  const soundOnRef = useRef(soundOn);
+  const seenCallRef = useRef(new Set());
+  soundOnRef.current = soundOn;
+  myTokenIdsRef.current = new Set(tokens.map((t) => String(t.id)));
 
   const loadAll = useCallback(async () => {
     try {
@@ -32,7 +41,31 @@ export function CustomerDashboard() {
   useEffect(() => {
     loadAll();
     const ws = new WebSocket(WS_URL);
-    ws.onmessage = () => loadAll();
+    ws.onmessage = (evt) => {
+      try {
+        const data = JSON.parse(evt.data);
+        if (
+          (data.event === "token_called" || data.event === "token_recalled") &&
+          myTokenIdsRef.current.has(String(data.token_id))
+        ) {
+          const eid = data.event_id || `${data.token_id}:${data.event}:${data.token_number}`;
+          if (!seenCallRef.current.has(eid)) {
+            seenCallRef.current.add(eid);
+            setLiveCall({
+              token_number: data.token_number,
+              dept: data.department_or_service || "",
+              counter: data.counter_label || "",
+            });
+            if (soundOnRef.current) {
+              playNotificationChime(0.8);
+            }
+          }
+        }
+      } catch {
+        // ignore
+      }
+      loadAll();
+    };
     const timer = setInterval(loadAll, 8000);
     return () => {
       ws.close();
@@ -49,6 +82,17 @@ export function CustomerDashboard() {
     } catch (err) {
       alert(getErrorMsg(err));
     }
+  };
+
+  useEffect(() => {
+    const t = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  const formatCountdown = (iso) => {
+    if (!iso) return null;
+    const sec = Math.max(0, Math.floor((new Date(iso).getTime() - nowMs) / 1000));
+    return `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
   };
 
   const active = tokens.filter((t) => ["WAITING", "CALLED", "ARRIVED", "SERVING"].includes(t.status));
@@ -72,6 +116,16 @@ export function CustomerDashboard() {
           </div>
         </div>
       )}
+      {liveCall && (
+        <div className="alert alert-primary d-flex justify-content-between align-items-center py-2 small mb-3">
+          <span>
+            <i className="bi bi-megaphone-fill me-2" />
+            <strong>YOUR TOKEN {liveCall.token_number} HAS BEEN CALLED!</strong>{" "}
+            Please proceed to {liveCall.dept || liveCall.counter}.
+          </span>
+          <button type="button" className="btn-close btn-sm" onClick={() => setLiveCall(null)} />
+        </div>
+      )}
       {msg && <div className="alert alert-info py-2 small">{msg}</div>}
       <div className="row g-3 mb-4">
         <div className="col-6 col-md-3"><StatCard title="Active Tokens" value={active.length} icon="bi-ticket-perforated" color="primary" /></div>
@@ -80,11 +134,25 @@ export function CustomerDashboard() {
         <div className="col-6 col-md-3"><StatCard title="Completed" value={stats.completed_tokens ?? 0} icon="bi-check2-circle" color="success" /></div>
       </div>
 
-      <div className="d-flex justify-content-between align-items-center mb-3">
+      <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <h5 className="fw-bold mb-0">MY DIGITAL TOKEN / LIVE QUEUE STATUS</h5>
-        <Link to="/book" className="btn btn-primary btn-sm fw-semibold">
-          <i className="bi bi-plus-lg me-1" /> Book New Token
-        </Link>
+        <div className="d-flex gap-2">
+          <button
+            type="button"
+            className={`btn btn-sm ${soundOn ? "btn-success" : "btn-outline-secondary"}`}
+            onClick={() => {
+              const next = !soundOn;
+              if (next) unlockAudio();
+              setSoundOn(next);
+            }}
+          >
+            <i className={`bi ${soundOn ? "bi-volume-up-fill" : "bi-volume-mute"} me-1`} />
+            {soundOn ? "Sound On" : "Sound Off"}
+          </button>
+          <Link to="/book" className="btn btn-primary btn-sm fw-semibold">
+            <i className="bi bi-plus-lg me-1" /> Book New Token
+          </Link>
+        </div>
       </div>
 
       {active.length === 0 ? (
@@ -93,7 +161,7 @@ export function CustomerDashboard() {
             <div className="mb-2">
               <div className="fw-bold text-dark">TOKEN {history[0].token_number}</div>
               <div className={`small fw-semibold ${history[0].status === "COMPLETED" ? "text-success" : "text-danger"}`}>
-                STATUS: {history[0].status === "COMPLETED" ? "YOUR SERVICE IS COMPLETED." : "YOUR TOKEN HAS BEEN CANCELLED."}
+                STATUS: {history[0].status === "COMPLETED" ? "Your service has been completed successfully." : "YOUR TOKEN HAS BEEN CANCELLED."}
               </div>
             </div>
           ) : null}
@@ -130,6 +198,12 @@ export function CustomerDashboard() {
                   <div className={`small fw-bold mb-2 ${t.status === "CALLED" ? "text-primary" : t.status === "SERVING" ? "text-warning" : "text-secondary"}`}>
                     STATUS: {statusTextMap[t.status] || t.status}
                   </div>
+                  {t.no_show_deadline_at && (
+                    <div className="alert alert-danger py-1 px-2 small mb-2 tabular-nums">
+                      <i className="bi bi-alarm me-1" />
+                      Please report within <strong>{formatCountdown(t.no_show_deadline_at)}</strong>
+                    </div>
+                  )}
                   <h6 className="fw-bold mb-1">
                     {t.category === "HOSPITAL" ? t.hospital_name : `${t.bank_name} — ${t.branch_name}`}
                   </h6>

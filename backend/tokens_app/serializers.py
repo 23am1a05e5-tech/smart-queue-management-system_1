@@ -1,5 +1,6 @@
+from datetime import timedelta
 from rest_framework import serializers
-from tokens_app.models import DigitalToken, QRTokenReference, QueueDetails, TokenHistory
+from tokens_app.models import DigitalToken, QRTokenReference, QueueConfig, QueueDetails, TokenHistory, TokenStatus
 
 
 class QueueDetailsSerializer(serializers.ModelSerializer):
@@ -36,6 +37,7 @@ class DigitalTokenSerializer(serializers.ModelSerializer):
     queue_detail = QueueDetailsSerializer(read_only=True)
     qr_ref = QRRefSerializer(read_only=True)
     history = TokenHistorySerializer(many=True, read_only=True)
+    no_show_deadline_at = serializers.SerializerMethodField()
 
     class Meta:
         model = DigitalToken
@@ -46,5 +48,14 @@ class DigitalTokenSerializer(serializers.ModelSerializer):
             "bank_branch", "bank_name", "branch_name", "bank_service", "bank_service_name",
             "service_counter", "counter_name",
             "queue_key", "booking_date", "booking_time_slot", "status", "notes",
+            "called_at", "serving_started_at", "completed_at", "cancelled_at", "no_show_deadline_at",
             "queue_detail", "qr_ref", "history", "created_at", "updated_at",
         ]
+
+    def get_no_show_deadline_at(self, obj):
+        if obj.status != TokenStatus.CALLED or not obj.called_at:
+            return None
+        cfg = QueueConfig.get_solo()
+        if not cfg.auto_cancel_enabled:
+            return None
+        return (obj.called_at + timedelta(seconds=cfg.no_show_timeout_seconds)).isoformat()

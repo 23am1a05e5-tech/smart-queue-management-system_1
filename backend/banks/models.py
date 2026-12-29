@@ -49,16 +49,22 @@ class BankBranch(models.Model):
 class BankService(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     bank = models.ForeignKey(Bank, on_delete=models.CASCADE, related_name="services")
+    branch = models.ForeignKey(
+        BankBranch, null=True, blank=True, on_delete=models.SET_NULL, related_name="branch_services"
+    )
     name = models.CharField(max_length=150)
     description = models.TextField(blank=True, default="")
+    available_days = models.CharField(max_length=40, default="MON-SAT")
+    available_time_slots = models.CharField(max_length=255, blank=True, default="")
     avg_service_minutes = models.PositiveIntegerField(default=8)
     slot_duration_minutes = models.PositiveIntegerField(default=30)
     max_tokens_per_slot = models.PositiveIntegerField(default=5)
     is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True, null=True, blank=True)
 
     class Meta:
         db_table = "bank_services"
-        unique_together = ("bank", "name")
+        unique_together = ("bank", "branch", "name")
         ordering = ["name"]
 
     def __str__(self):

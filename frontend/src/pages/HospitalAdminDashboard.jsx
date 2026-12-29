@@ -359,7 +359,10 @@ export function HospitalAdminDashboard({ initialView = "dashboard" }) {
   // --- Token status ---
   const updateStatus = async (tok, status) => {
     try {
-      await api.post(`/tokens/${tok.id}/update-status/`, { status });
+      const { data } = await api.post(`/tokens/${tok.id}/update-status/`, { status });
+      if (data?.token) {
+        setTokens((prev) => prev.map((item) => (item.id === tok.id ? data.token : item)));
+      }
       notify(`Token ${tok.token_number} marked ${status}.`);
       loadAll();
     } catch (err) {
@@ -441,10 +444,20 @@ export function HospitalAdminDashboard({ initialView = "dashboard" }) {
     return { slice, totalPages, safePage };
   };
 
+  const ACTIVE_STATUSES = ["WAITING", "ARRIVED", "CALLED", "SERVING"];
+  const activeFilteredTokens = useMemo(
+    () => filteredTokens.filter((t) => ACTIVE_STATUSES.includes(t.status)),
+    [filteredTokens]
+  );
+  const historyFilteredTokens = useMemo(
+    () => filteredTokens.filter((t) => !ACTIVE_STATUSES.includes(t.status)),
+    [filteredTokens]
+  );
+
   const hospPaged = paginate(filteredHospitals, hospPage);
   const deptPaged = paginate(filteredDepts, deptPage);
   const docPaged = paginate(filteredDoctors, docPage);
-  const tokPaged = paginate(filteredTokens, tokPage);
+  const tokPaged = paginate(activeFilteredTokens, tokPage);
 
   const pageTitles = {
     dashboard: "Hospital Admin Dashboard",
@@ -611,8 +624,10 @@ export function HospitalAdminDashboard({ initialView = "dashboard" }) {
             </div>
           </div>
 
-          <div className="sq-card p-3">
-            <h6 className="fw-bold mb-3">Hospital Patient Tokens</h6>
+          <div className="sq-card p-3 mb-4">
+            <h6 className="fw-bold mb-3">
+              Active Hospital Queue ({tokens.filter((t) => !["COMPLETED", "CANCELLED"].includes(t.status)).length})
+            </h6>
             <div className="table-responsive">
               <table className="table table-sm table-hover align-middle small mb-0">
                 <thead className="table-light">
@@ -626,7 +641,10 @@ export function HospitalAdminDashboard({ initialView = "dashboard" }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {tokens.map((t) => (
+                  {tokens.filter((t) => !["COMPLETED", "CANCELLED"].includes(t.status)).length === 0 ? (
+                    <tr><td colSpan={6} className="text-center text-muted py-3">No active hospital tokens right now.</td></tr>
+                  ) : (
+                  tokens.filter((t) => !["COMPLETED", "CANCELLED"].includes(t.status)).map((t) => (
                     <tr key={t.id}>
                       <td className="fw-bold">{t.token_number}</td>
                       <td>{t.customer_name}</td>
@@ -638,19 +656,83 @@ export function HospitalAdminDashboard({ initialView = "dashboard" }) {
                       <td className="text-nowrap">
                         <button
                           className="btn btn-sm btn-outline-primary me-1"
+                          disabled={["COMPLETED", "CANCELLED", "CALLED", "SERVING"].includes(t.status)}
                           onClick={() => updateStatus(t, "CALLED")}
                         >
                           Call
                         </button>
                         <button
-                          className="btn btn-sm btn-outline-success"
+                          className="btn btn-sm btn-outline-warning me-1"
+                          disabled={!["WAITING", "CALLED", "ARRIVED"].includes(t.status)}
+                          onClick={() => updateStatus(t, "SERVING")}
+                        >
+                          Serving
+                        </button>
+                        <button
+                          className="btn btn-sm btn-outline-danger me-1"
+                          disabled={["COMPLETED", "CANCELLED"].includes(t.status)}
+                          onClick={() => {
+                            if (window.confirm(`Cancel token ${t.token_number}?`)) {
+                              updateStatus(t, "CANCELLED");
+                            }
+                          }}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          className="btn btn-sm btn-outline-success me-1"
+                          disabled={t.status !== "SERVING"}
                           onClick={() => updateStatus(t, "COMPLETED")}
                         >
                           Complete
                         </button>
+                        <button
+                          className="btn btn-sm btn-outline-info"
+                          onClick={() => setReceiptToken(t)}
+                        >
+                          View
+                        </button>
                       </td>
                     </tr>
-                  ))}
+                  )))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="sq-card p-3">
+            <h6 className="fw-bold mb-3">
+              Completed / History Tokens ({tokens.filter((t) => ["COMPLETED", "CANCELLED"].includes(t.status)).length})
+            </h6>
+            <div className="table-responsive">
+              <table className="table table-sm table-hover align-middle small mb-0">
+                <thead className="table-light">
+                  <tr>
+                    <th>Token</th>
+                    <th>Patient</th>
+                    <th>Hospital</th>
+                    <th>Department</th>
+                    <th>Status</th>
+                    <th>Completed / Cancelled At</th>
+                    <th>View</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {tokens.filter((t) => ["COMPLETED", "CANCELLED"].includes(t.status)).length === 0 ? (
+                    <tr><td colSpan={7} className="text-center text-muted py-3">No completed or cancelled tokens yet.</td></tr>
+                  ) : (
+                    tokens.filter((t) => ["COMPLETED", "CANCELLED"].includes(t.status)).map((t) => (
+                      <tr key={t.id}>
+                        <td className="fw-bold">{t.token_number}</td>
+                        <td>{t.customer_name}</td>
+                        <td>{t.hospital_name}</td>
+                        <td>{t.department_name}</td>
+                        <td><StatusBadge status={t.status} /></td>
+                        <td className="text-muted tabular-nums">{formatDateTime(t.completed_at || t.cancelled_at || t.updated_at)}</td>
+                        <td><button className="btn btn-sm btn-outline-info" onClick={() => setReceiptToken(t)}>View</button></td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
@@ -1471,11 +1553,11 @@ export function HospitalAdminDashboard({ initialView = "dashboard" }) {
       {/* ---------------- HOSPITAL TOKENS DETAILED PAGE ---------------- */}
       {!loading && view === "tokens" && (
         <>
-          {renderBackBar(`Showing ${filteredTokens.length} of ${tokens.length} hospital token(s)`)}
+          {renderBackBar(`Active: ${activeFilteredTokens.length} | History: ${historyFilteredTokens.length}`)}
 
-          <div className="sq-card p-3">
+          <div className="sq-card p-3 mb-4">
             <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-              <h5 className="fw-bold mb-0">Hospital Patient Tokens ({filteredTokens.length})</h5>
+              <h5 className="fw-bold mb-0">Active Hospital Patient Tokens ({activeFilteredTokens.length})</h5>
               <div className="d-flex flex-wrap gap-2">
                 <select
                   className="form-select form-select-sm w-auto"
@@ -1609,6 +1691,50 @@ export function HospitalAdminDashboard({ initialView = "dashboard" }) {
               </table>
             </div>
             <PaginationBar page={tokPaged.safePage} totalPages={tokPaged.totalPages} onPage={setTokPage} />
+          </div>
+
+          <div className="sq-card p-3">
+            <h5 className="fw-bold mb-3">Token History ({historyFilteredTokens.length})</h5>
+            <div className="table-responsive">
+              <table className="table table-hover align-middle small mb-0">
+                <thead className="table-light">
+                  <tr>
+                    <th>Token</th>
+                    <th>Patient</th>
+                    <th>Hospital</th>
+                    <th>Department</th>
+                    <th>Doctor</th>
+                    <th>Status</th>
+                    <th>Completed / Updated</th>
+                    <th className="text-end">View</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {historyFilteredTokens.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="text-center text-muted py-3">
+                        No completed, cancelled, or no-show tokens yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    historyFilteredTokens.map((t) => (
+                      <tr key={t.id}>
+                        <td className="fw-bold tabular-nums">{t.token_number}</td>
+                        <td>{t.customer_name}</td>
+                        <td>{t.hospital_name}</td>
+                        <td>{t.department_name}</td>
+                        <td>{t.doctor_name || "Any"}</td>
+                        <td><StatusBadge status={t.status} /></td>
+                        <td className="tabular-nums text-muted">{formatDateTime(t.completed_at || t.cancelled_at || t.updated_at)}</td>
+                        <td className="text-end">
+                          <button className="btn btn-sm btn-outline-info" onClick={() => setReceiptToken(t)}>View</button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </>
       )}

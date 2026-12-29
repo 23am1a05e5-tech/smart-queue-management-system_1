@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import api, { getErrorMsg } from "../services/api";
 import { DashboardLayout } from "../layouts/DashboardLayout";
 import { StatCard, StatusBadge, TokenReceiptModal } from "../components/Common";
+import { BankServicesManager } from "./BankServicesManager";
 
 const BANK_TYPES = [
   { value: "PUBLIC", label: "Public Sector Bank" },
@@ -307,7 +308,10 @@ export function BankAdminDashboard({ initialView = "dashboard" }) {
   // --- Token Status ---
   const updateStatus = async (tok, status) => {
     try {
-      await api.post(`/tokens/${tok.id}/update-status/`, { status });
+      const { data } = await api.post(`/tokens/${tok.id}/update-status/`, { status });
+      if (data?.token) {
+        setTokens((prev) => prev.map((item) => (item.id === tok.id ? data.token : item)));
+      }
       notify(`Token ${tok.token_number} updated to ${status}.`);
       loadAll();
     } catch (err) {
@@ -355,11 +359,22 @@ export function BankAdminDashboard({ initialView = "dashboard" }) {
     [tokens, branches, tokenBankFilter, tokenBranchFilter, tokenStatusFilter]
   );
 
+  const ACTIVE_STATUSES = ["WAITING", "ARRIVED", "CALLED", "SERVING"];
+  const activeFilteredTokens = useMemo(
+    () => filteredTokens.filter((t) => ACTIVE_STATUSES.includes(t.status)),
+    [filteredTokens]
+  );
+  const historyFilteredTokens = useMemo(
+    () => filteredTokens.filter((t) => !ACTIVE_STATUSES.includes(t.status)),
+    [filteredTokens]
+  );
+
   const pageTitles = {
     dashboard: "Bank Admin Dashboard",
     banks: "Registered Banks",
     branches: "Bank Branches",
     counters: "Service Counters",
+    services: "Banking Service Management",
     tokens: "Bank Tokens",
   };
 
@@ -395,7 +410,7 @@ export function BankAdminDashboard({ initialView = "dashboard" }) {
       <div className="col-6 col-md-3">
         <StatCard
           title="Bank Tokens"
-          value={tokens.length}
+          value={tokens.filter((t) => ["WAITING", "ARRIVED", "CALLED", "SERVING"].includes(t.status)).length}
           icon="bi-ticket-perforated"
           color="warning"
           onClick={() => navigate("/bank-admin/tokens")}
@@ -511,7 +526,10 @@ export function BankAdminDashboard({ initialView = "dashboard" }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {tokens.map((t) => (
+                  {tokens.filter((t) => !["COMPLETED", "CANCELLED"].includes(t.status)).length === 0 ? (
+                    <tr><td colSpan={6} className="text-center text-muted py-3">No active bank tokens right now.</td></tr>
+                  ) : (
+                  tokens.filter((t) => !["COMPLETED", "CANCELLED"].includes(t.status)).map((t) => (
                     <tr key={t.id}>
                       <td className="fw-bold">{t.token_number}</td>
                       <td>{t.customer_name}</td>
@@ -525,19 +543,83 @@ export function BankAdminDashboard({ initialView = "dashboard" }) {
                       <td className="text-nowrap">
                         <button
                           className="btn btn-sm btn-outline-primary me-1"
+                          disabled={["COMPLETED", "CANCELLED", "CALLED", "SERVING"].includes(t.status)}
                           onClick={() => updateStatus(t, "CALLED")}
                         >
                           Call
                         </button>
                         <button
-                          className="btn btn-sm btn-outline-success"
+                          className="btn btn-sm btn-outline-warning me-1"
+                          disabled={!["WAITING", "CALLED", "ARRIVED"].includes(t.status)}
+                          onClick={() => updateStatus(t, "SERVING")}
+                        >
+                          Serving
+                        </button>
+                        <button
+                          className="btn btn-sm btn-outline-danger me-1"
+                          disabled={["COMPLETED", "CANCELLED"].includes(t.status)}
+                          onClick={() => {
+                            if (window.confirm(`Cancel token ${t.token_number}?`)) {
+                              updateStatus(t, "CANCELLED");
+                            }
+                          }}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          className="btn btn-sm btn-outline-success me-1"
+                          disabled={t.status !== "SERVING"}
                           onClick={() => updateStatus(t, "COMPLETED")}
                         >
                           Complete
                         </button>
+                        <button
+                          className="btn btn-sm btn-outline-info"
+                          onClick={() => setReceiptToken(t)}
+                        >
+                          View
+                        </button>
                       </td>
                     </tr>
-                  ))}
+                  )))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="sq-card p-3 mt-4">
+            <h6 className="fw-bold mb-3">
+              Completed / History Tokens ({tokens.filter((t) => ["COMPLETED", "CANCELLED"].includes(t.status)).length})
+            </h6>
+            <div className="table-responsive">
+              <table className="table table-sm table-hover align-middle small mb-0">
+                <thead className="table-light">
+                  <tr>
+                    <th>Token</th>
+                    <th>Customer</th>
+                    <th>Bank / Branch</th>
+                    <th>Service</th>
+                    <th>Status</th>
+                    <th>Completed / Cancelled At</th>
+                    <th>View</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {tokens.filter((t) => ["COMPLETED", "CANCELLED"].includes(t.status)).length === 0 ? (
+                    <tr><td colSpan={7} className="text-center text-muted py-3">No completed or cancelled bank tokens yet.</td></tr>
+                  ) : (
+                    tokens.filter((t) => ["COMPLETED", "CANCELLED"].includes(t.status)).map((t) => (
+                      <tr key={t.id}>
+                        <td className="fw-bold">{t.token_number}</td>
+                        <td>{t.customer_name}</td>
+                        <td>{t.bank_name} ({t.branch_name})</td>
+                        <td>{t.bank_service_name}</td>
+                        <td><StatusBadge status={t.status} /></td>
+                        <td className="text-muted tabular-nums">{formatDateTime(t.completed_at || t.cancelled_at || t.updated_at)}</td>
+                        <td><button className="btn btn-sm btn-outline-info" onClick={() => setReceiptToken(t)}>View</button></td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
@@ -1190,14 +1272,22 @@ export function BankAdminDashboard({ initialView = "dashboard" }) {
         </>
       )}
 
+      {/* ---------------- BANKING SERVICE MANAGEMENT PAGE ---------------- */}
+      {!loading && view === "services" && (
+        <>
+          {renderBackBar("Add, edit, activate/deactivate, or assign custom banking services to branches")}
+          <BankServicesManager banks={banks} branches={branches} onChanged={loadAll} />
+        </>
+      )}
+
       {/* ---------------- BANK TOKENS DETAILED PAGE ---------------- */}
       {!loading && view === "tokens" && (
         <>
-          {renderBackBar(`Showing ${filteredTokens.length} of ${tokens.length} bank token(s)`)}
+          {renderBackBar(`Active: ${activeFilteredTokens.length} | History: ${historyFilteredTokens.length}`)}
 
-          <div className="sq-card p-3">
+          <div className="sq-card p-3 mb-4">
             <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-              <h5 className="fw-bold mb-0">Generated Bank Tokens ({filteredTokens.length})</h5>
+              <h5 className="fw-bold mb-0">Active Generated Bank Tokens ({activeFilteredTokens.length})</h5>
               <div className="d-flex flex-wrap gap-2">
                 <select
                   className="form-select form-select-sm w-auto"
@@ -1256,14 +1346,14 @@ export function BankAdminDashboard({ initialView = "dashboard" }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredTokens.length === 0 ? (
+                  {activeFilteredTokens.length === 0 ? (
                     <tr>
                       <td colSpan={8} className="text-center text-muted py-3">
-                        No tokens match the selected filters.
+                        No active bank tokens match the selected filters.
                       </td>
                     </tr>
                   ) : (
-                    filteredTokens.map((t) => (
+                    activeFilteredTokens.map((t) => (
                       <tr key={t.id}>
                         <td className="fw-bold tabular-nums">{t.token_number}</td>
                         <td>{t.customer_name}</td>
@@ -1313,6 +1403,50 @@ export function BankAdminDashboard({ initialView = "dashboard" }) {
                           >
                             View
                           </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="sq-card p-3">
+            <h5 className="fw-bold mb-3">Token History ({historyFilteredTokens.length})</h5>
+            <div className="table-responsive">
+              <table className="table table-hover align-middle small mb-0">
+                <thead className="table-light">
+                  <tr>
+                    <th>Token</th>
+                    <th>Customer</th>
+                    <th>Bank</th>
+                    <th>Branch</th>
+                    <th>Service</th>
+                    <th>Status</th>
+                    <th>Completed / Updated</th>
+                    <th className="text-end">View</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {historyFilteredTokens.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="text-center text-muted py-3">
+                        No completed, cancelled, or no-show tokens yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    historyFilteredTokens.map((t) => (
+                      <tr key={t.id}>
+                        <td className="fw-bold tabular-nums">{t.token_number}</td>
+                        <td>{t.customer_name}</td>
+                        <td>{t.bank_name}</td>
+                        <td>{t.branch_name}</td>
+                        <td>{t.bank_service_name}</td>
+                        <td><StatusBadge status={t.status} /></td>
+                        <td className="tabular-nums text-muted">{formatDateTime(t.completed_at || t.cancelled_at || t.updated_at)}</td>
+                        <td className="text-end">
+                          <button className="btn btn-sm btn-outline-info" onClick={() => setReceiptToken(t)}>View</button>
                         </td>
                       </tr>
                     ))

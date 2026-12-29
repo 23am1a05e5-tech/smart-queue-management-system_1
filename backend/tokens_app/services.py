@@ -96,7 +96,6 @@ def build_call_payload(token: DigitalToken) -> dict:
         "event_id": str(uuid.uuid4()),
         "token_number": token.token_number,
         "token_reference": token.token_reference,
-        "customer_name": token.customer.full_name if token.customer_id else "",
         "category": token.category,
         "centre_name": centre_name,
         "hospital_id": str(token.hospital_id) if token.hospital_id else "",
@@ -171,6 +170,13 @@ def recalculate_queue(queue_key: str, booking_date):
                 "current_serving_token": current_serving,
             },
         )
+        # Send deduplicated APPROACHING SMS when a waiting token is next/approaching its turn
+        if serving_tok and people_ahead == 1:
+            _maybe_send_sms(
+                tok,
+                "APPROACHING",
+                f"Reminder: Your token {tok.token_number} is approaching its turn (~{est_wait} min wait). Currently serving: {current_serving}.",
+            )
 
     # Keep serving/called tokens updated too
     for tok in DigitalToken.objects.filter(
@@ -273,6 +279,11 @@ def book_digital_token(
         f"Token {token_number} Booked!",
         f"Your digital token {token_number} at {place_name} on {booking_date} ({booking_time_slot}) is confirmed.",
     )
+    _maybe_send_sms(
+        token,
+        "BOOKED",
+        f"Your digital token {token_number} at {place_name} on {booking_date} ({booking_time_slot}) is confirmed.",
+    )
     broadcast_queue_update(queue_key, "token_booked", token.id)
     return token
 
@@ -373,10 +384,17 @@ def transition_token(token: DigitalToken, new_status: str, actor, remarks="", au
     notify(token.customer, f"Token {token.token_number}: {new_status}", msg_map.get(new_status, f"Status changed to {new_status}."))
 
     # Trigger deduplicated SMS for key lifecycle events
-    if new_status in (TokenStatus.CALLED, TokenStatus.NO_SHOW, TokenStatus.CANCELLED, TokenStatus.COMPLETED):
+    if new_status in (TokenStatus.CALLED, TokenStatus.SERVING, TokenStatus.NO_SHOW, TokenStatus.CANCELLED, TokenStatus.COMPLETED):
         _maybe_send_sms(token, new_status, msg_map[new_status])
 
-    event_type = "token_called" if new_status == TokenStatus.CALLED else "status_changed"
+    if new_status == TokenStatus.CALLED:
+        event_type = "token_called"
+    elif new_status == TokenStatus.SERVING:
+        event_type = "token_serving"
+    elif new_status == TokenStatus.COMPLETED:
+        event_type = "token_completed"
+    else:
+        event_type = "status_changed"
     broadcast_queue_update(
         queue_key=token.queue_key,
         event_type=event_type,
@@ -468,27 +486,42 @@ def process_queue_timers():
     return {"marked_no_show": marked_no_show, "auto_cancelled": auto_cancelled}
 
 
+def _parse_hhmm_minutes(val: str, fallback: int) -> int:
+    try:
+        h, m = str(val or "").split(":")[:2]
+        return int(h) * 60 + int(m)
+    except Exception:
+        return fallback
+
+
 def get_service_schedule_status(now_dt=None) -> dict:
     """
-    Evaluate real-time service schedule using Asia/Kolkata server time:
-      - 12:30 PM to 1:30 PM: LUNCH_BREAK (all waiting tokens preserved)
-      - 6:00 PM onwards:     SERVICE_CLOSED
-      - Otherwise:           OPEN (live token display)
+    Evaluate real-time service schedule using Asia/Kolkata server time
+    and Admin-configured QueueConfig lunch/closing times.
     """
     from zoneinfo import ZoneInfo
+
+    cfg = QueueConfig.get_solo()
+    ls_min = _parse_hhmm_minutes(cfg.lunch_start_time, 12 * 60 + 30)
+    le_min = _parse_hhmm_minutes(cfg.lunch_end_time, 13 * 60 + 30)
+    cl_min = _parse_hhmm_minutes(cfg.closing_time, 18 * 60)
 
     ist = ZoneInfo("Asia/Kolkata")
     now_ist = (now_dt or timezone.now()).astimezone(ist)
     minutes = now_ist.hour * 60 + now_ist.minute
 
-    if 12 * 60 + 30 <= minutes < 13 * 60 + 30:
+    if minutes < 8 * 60:
+        state = "SERVICE_CLOSED"
+        label = "Opens at 8:00 AM"
+        message = "Queue service opens at 8:00 AM IST. Token booking remains open 24/7."
+    elif ls_min <= minutes < le_min:
         state = "LUNCH_BREAK"
         label = "Lunch Break"
-        message = "Services are paused for Lunch Break (12:30 PM – 1:30 PM IST). All waiting tokens are preserved and will resume at 1:30 PM."
-    elif minutes >= 18 * 60:
+        message = f"Services are paused for Lunch Break ({cfg.lunch_start_time} – {cfg.lunch_end_time} IST). All waiting tokens are preserved and will resume at {cfg.lunch_end_time}."
+    elif minutes >= cl_min:
         state = "SERVICE_CLOSED"
         label = "Service Closed"
-        message = "Service Closed for today (closed at 6:00 PM IST). Please book a token for the next working day."
+        message = f"Service Closed for today (closed at {cfg.closing_time} IST). Please book a token for the next working day."
     else:
         state = "OPEN"
         label = "Service Open"
@@ -498,6 +531,10 @@ def get_service_schedule_status(now_dt=None) -> dict:
         "state": state,
         "label": label,
         "message": message,
+        "lunch_start_time": cfg.lunch_start_time,
+        "lunch_end_time": cfg.lunch_end_time,
+        "closing_time": cfg.closing_time,
+        "tv_announcements_paused": bool(cfg.tv_announcements_paused),
         "timezone": "Asia/Kolkata",
         "server_time_ist": now_ist.strftime("%Y-%m-%d %H:%M:%S"),
         "display_time_ist": now_ist.strftime("%I:%M:%S %p"),

@@ -26,7 +26,6 @@ function spellToken(tokenNumber, lang) {
 
 export function buildAnnouncementText(token, lang = "en") {
   const num = spellToken(token.token_number, lang);
-  const name = token.customer_name ? `${token.customer_name}. ` : "";
   const isHospital = token.category === "HOSPITAL";
   const deptOrService = token.department_or_service || (isHospital ? "General" : "Customer Service");
   const doctor = token.doctor_name ? `${token.doctor_name} is ready to attend you.` : "";
@@ -34,22 +33,22 @@ export function buildAnnouncementText(token, lang = "en") {
 
   if (lang === "te") {
     if (isHospital) {
-      return `దయచేసి గమనించండి. ఆసుపత్రి టోకెన్ ${num}. ${name}దయచేసి ${deptOrService} విభాగానికి రండి.`;
+      return `దయచేసి గమనించండి. ఆసుపత్రి టోకెన్ ${num}. దయచేసి ${deptOrService} విభాగానికి రండి.`;
     }
     return `దయచేసి గమనించండి. బ్యాంక్ టోకెన్ ${num}. దయచేసి ${deptOrService} కోసం ${counter} వద్దకు రండి.`;
   }
 
   if (lang === "hi") {
     if (isHospital) {
-      return `कृपया ध्यान दें। अस्पताल टोकन ${num}. ${name}कृपया ${deptOrService} विभाग में जाएं।`;
+      return `कृपया ध्यान दें। अस्पताल टोकन ${num}. कृपया ${deptOrService} विभाग में जाएं।`;
     }
     return `कृपया ध्यान दें। बैंक टोकन ${num}. कृपया ${deptOrService} के लिए ${counter} पर जाएं।`;
   }
 
   if (isHospital) {
-    return `Attention please. Hospital token ${num}. ${name}Please proceed to ${deptOrService} Department. ${doctor}`.trim();
+    return `Attention please! Hospital token number ${num}. Please proceed to ${deptOrService} Department. ${doctor}`.trim();
   }
-  return `Attention please. Bank token ${num}. Please proceed to ${counter} for ${deptOrService}.`;
+  return `Attention please! Bank token number ${num}. Please proceed to ${counter} for ${deptOrService}.`;
 }
 
 let sharedAudioCtx = null;
@@ -84,6 +83,45 @@ export function playNotificationChime(volume = 0.8) {
     return new Promise((resolve) => setTimeout(resolve, 650));
   } catch {
     return Promise.resolve();
+  }
+}
+
+export function buildStatusAnnouncementText(token, kind, lang = "en") {
+  const num = spellToken(token.token_number, lang);
+  if (kind === "SERVING") {
+    if (lang === "te") return `టోకెన్ ${num} కు ఇప్పుడు సేవ జరుగుతోంది.`;
+    if (lang === "hi") return `टोकन ${num} की सेवा अब जारी है।`;
+    return `Token ${num} is now being served.`;
+  }
+  if (kind === "COMPLETED") {
+    if (lang === "te") return `టోకెన్ ${num} సేవ పూర్తయింది.`;
+    if (lang === "hi") return `टोकन ${num} की सेवा पूरी हो गई है।`;
+    return `Token ${num} has completed its service.`;
+  }
+  return buildAnnouncementText(token, lang);
+}
+
+export async function announceStatusChange(token, kind, lang = "en", volume = 1.0) {
+  if (!token?.token_number) return;
+  const text = buildStatusAnnouncementText(token, kind, lang);
+  await playNotificationChime(volume);
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    const voices = window.speechSynthesis.getVoices() || [];
+    const targetLang = lang === "te" ? "te-IN" : lang === "hi" ? "hi-IN" : "en-IN";
+    utter.lang = targetLang;
+    const matched =
+      voices.find((v) => v.lang?.toLowerCase() === targetLang.toLowerCase()) ||
+      voices.find((v) => v.lang?.toLowerCase().startsWith(lang));
+    if (matched) utter.voice = matched;
+    utter.volume = Math.max(0, Math.min(1, Number(volume)));
+    utter.rate = 0.92;
+    utter.pitch = 1.0;
+    window.speechSynthesis.speak(utter);
+  } catch {
+    // ignore speech errors
   }
 }
 

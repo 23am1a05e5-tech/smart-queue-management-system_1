@@ -142,17 +142,24 @@ class DigitalTokenViewSet(viewsets.ReadOnlyModelViewSet):
             service_id = request.query_params.get("bank_service")
             counts_qs = counts_qs.filter(category=TokenCategory.BANK)
             step = 30
+            custom_slots = []
             if service_id:
                 svc = BankService.objects.filter(id=service_id).first()
                 if svc:
                     step = svc.slot_duration_minutes or 30
                     capacity = svc.max_tokens_per_slot or 5
+                    if svc.available_time_slots:
+                        custom_slots = [s.strip() for s in svc.available_time_slots.split(",") if s.strip()]
                 counts_qs = counts_qs.filter(bank_service_id=service_id)
-            if branch_id:
+            if custom_slots:
+                slot_labels = custom_slots
+            elif branch_id:
                 counts_qs = counts_qs.filter(bank_branch_id=branch_id)
                 br = BankBranch.objects.filter(id=branch_id).first()
                 if br:
                     slot_labels = _build_range_slots(br.opening_time, br.closing_time, step)
+            if branch_id and custom_slots:
+                counts_qs = counts_qs.filter(bank_branch_id=branch_id)
         else:
             return Response({"slots": []})
 
@@ -233,6 +240,8 @@ class DigitalTokenViewSet(viewsets.ReadOnlyModelViewSet):
                 if not (branch.state.is_active and branch.city.is_active and branch.area.is_active):
                     return Response({"detail": "Bookings are disabled because this branch's location is currently inactive."}, status=400)
                 service = BankService.objects.get(id=request.data.get("bank_service"), bank=branch.bank)
+                if service.branch_id and service.branch_id != branch.id:
+                    return Response({"detail": "This banking service is not assigned to the selected branch."}, status=400)
                 if not service.is_active:
                     return Response({"detail": "This banking service is currently inactive and cannot accept new bookings."}, status=400)
                 slot_cap = _get_slot_capacity(TokenCategory.BANK, bank_service=service)
@@ -300,7 +309,7 @@ class DigitalTokenViewSet(viewsets.ReadOnlyModelViewSet):
         token.refresh_from_db()
         return Response({"success": True, "token": DigitalTokenSerializer(token).data})
 
-    @action(detail=False, methods=["post"], url_path="call-next", permission_classes=[IsStaffOrAdmin])
+    @action(detail=False, methods=["post"], url_path="call-next", permission_classes=[IsAdminOnly])
     def call_next(self, request):
         today = timezone.localdate()
         qs = self.get_queryset().filter(booking_date=today, status=TokenStatus.WAITING)
@@ -365,7 +374,6 @@ class DigitalTokenViewSet(viewsets.ReadOnlyModelViewSet):
                 "id": str(t.id),
                 "token_number": t.token_number,
                 "token_reference": t.token_reference,
-                "customer_name": t.customer.full_name if t.customer_id else "",
                 "category": t.category,
                 "centre_name": (
                     t.hospital.name
@@ -463,7 +471,7 @@ class DigitalTokenViewSet(viewsets.ReadOnlyModelViewSet):
         token.refresh_from_db()
         return Response({"success": True, "message": f"Arrival confirmed for {token.token_number}.", "token": DigitalTokenSerializer(token).data})
 
-    @action(detail=True, methods=["post"], url_path="requeue", permission_classes=[IsStaffOrAdmin])
+    @action(detail=True, methods=["post"], url_path="requeue", permission_classes=[IsAdminOnly])
     def requeue(self, request, pk=None):
         """Re-queue a NO_SHOW or SKIPPED token back to WAITING."""
         token = self.get_object()
@@ -517,6 +525,11 @@ class DigitalTokenViewSet(viewsets.ReadOnlyModelViewSet):
                 cfg.auto_cancel_enabled = bool(request.data["auto_cancel_enabled"])
             if "sms_enabled" in request.data:
                 cfg.sms_enabled = bool(request.data["sms_enabled"])
+            for tf in ("lunch_start_time", "lunch_end_time", "closing_time"):
+                if tf in request.data and request.data[tf]:
+                    setattr(cfg, tf, str(request.data[tf])[:5])
+            if "tv_announcements_paused" in request.data:
+                cfg.tv_announcements_paused = bool(request.data["tv_announcements_paused"])
             cfg.save()
         return Response(
             {
@@ -524,8 +537,22 @@ class DigitalTokenViewSet(viewsets.ReadOnlyModelViewSet):
                 "no_show_grace_seconds": cfg.no_show_grace_seconds,
                 "auto_cancel_enabled": cfg.auto_cancel_enabled,
                 "sms_enabled": cfg.sms_enabled,
+                "lunch_start_time": cfg.lunch_start_time,
+                "lunch_end_time": cfg.lunch_end_time,
+                "closing_time": cfg.closing_time,
+                "tv_announcements_paused": cfg.tv_announcements_paused,
             }
         )
+
+    @action(detail=False, methods=["post"], url_path="toggle-tv-announcements", permission_classes=[IsStaffOrAdmin])
+    def toggle_tv_announcements(self, request):
+        from tokens_app.services import broadcast_queue_update
+        cfg = QueueConfig.get_solo()
+        paused = bool(request.data.get("paused", not cfg.tv_announcements_paused))
+        cfg.tv_announcements_paused = paused
+        cfg.save(update_fields=["tv_announcements_paused", "updated_at"])
+        broadcast_queue_update("global", "tv_pause_changed", extra={"tv_announcements_paused": paused})
+        return Response({"success": True, "tv_announcements_paused": paused})
 
     @action(detail=False, methods=["get"], url_path="sms-logs", permission_classes=[IsStaffOrAdmin])
     def sms_logs(self, request):

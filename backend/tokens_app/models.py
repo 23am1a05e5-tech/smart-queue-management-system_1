@@ -130,8 +130,12 @@ class QueueConfig(models.Model):
 
     no_show_timeout_seconds = models.PositiveIntegerField(default=180)
     no_show_grace_seconds = models.PositiveIntegerField(default=120)
-    auto_cancel_enabled = models.BooleanField(default=True)
+    auto_cancel_enabled = models.BooleanField(default=False)
     sms_enabled = models.BooleanField(default=True)
+    lunch_start_time = models.CharField(max_length=5, default="12:30")
+    lunch_end_time = models.CharField(max_length=5, default="13:30")
+    closing_time = models.CharField(max_length=5, default="18:00")
+    tv_announcements_paused = models.BooleanField(default=False)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -144,7 +148,7 @@ class QueueConfig(models.Model):
             defaults={
                 "no_show_timeout_seconds": 180,
                 "no_show_grace_seconds": 120,
-                "auto_cancel_enabled": True,
+                "auto_cancel_enabled": False,
                 "sms_enabled": True,
             },
         )

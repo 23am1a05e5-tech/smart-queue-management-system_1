@@ -45,6 +45,7 @@ export default function App() {
         <Route path="/bank-admin/banks" element={<Protected roles={["BANK_ADMIN", "SUPER_ADMIN"]}><BankAdminDashboard initialView="banks" /></Protected>} />
         <Route path="/bank-admin/branches" element={<Protected roles={["BANK_ADMIN", "SUPER_ADMIN"]}><BankAdminDashboard initialView="branches" /></Protected>} />
         <Route path="/bank-admin/counters" element={<Protected roles={["BANK_ADMIN", "SUPER_ADMIN"]}><BankAdminDashboard initialView="counters" /></Protected>} />
+        <Route path="/bank-admin/services" element={<Protected roles={["BANK_ADMIN", "SUPER_ADMIN"]}><BankAdminDashboard initialView="services" /></Protected>} />
         <Route path="/bank-admin/tokens" element={<Protected roles={["BANK_ADMIN", "SUPER_ADMIN"]}><BankAdminDashboard initialView="tokens" /></Protected>} />
         <Route path="/super-admin/dashboard" element={<Protected roles={["SUPER_ADMIN"]}><SuperAdminDashboard /></Protected>} />
         <Route path="*" element={<Navigate to="/" replace />} />

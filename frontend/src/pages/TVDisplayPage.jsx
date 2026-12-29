@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import api, { WS_URL } from "../services/api";
-import { announceSchedule, announceToken, unlockAudio } from "../services/announce";
+import { announceSchedule, announceStatusChange, announceToken, buildAnnouncementText, buildStatusAnnouncementText, unlockAudio } from "../services/announce";
 
 const LUNCH_REPEAT_MS = 10 * 60 * 1000; // Repeat lunch announcement every 10 minutes
 
@@ -34,6 +34,8 @@ export function TVDisplayPage({ defaultCategory = "" }) {
   const [lang, setLang] = useState("en");
   const [volume, setVolume] = useState(1.0);
   const [flash, setFlash] = useState(false);
+  const [latestAnnouncement, setLatestAnnouncement] = useState(null);
+  const [announcementHistory, setAnnouncementHistory] = useState([]);
 
   const seenEventsRef = useRef(new Set());
   const prevScheduleStateRef = useRef(null);
@@ -146,9 +148,40 @@ export function TVDisplayPage({ defaultCategory = "" }) {
             handleScheduleTransition(data.schedule);
           }
           loadFeed();
+          if (data.event === "tv_pause_changed") {
+            setFeed((prev) => ({
+              ...prev,
+              schedule: { ...(prev.schedule || {}), tv_announcements_paused: Boolean(data.tv_announcements_paused) },
+            }));
+            return;
+          }
+          if (data.event === "token_serving" || data.event === "token_completed") {
+            const kind = data.event === "token_serving" ? "SERVING" : "COMPLETED";
+            const paused = feed.schedule?.tv_announcements_paused;
+            if (scheduleStateRef.current === "LUNCH_BREAK" || paused) return;
+            if (category && data.category !== category) return;
+            const eid = data.event_id || `${data.token_id}:${data.event}:${data.token_number}`;
+            if (seenEventsRef.current.has(eid)) return;
+            seenEventsRef.current.add(eid);
+            const text = buildStatusAnnouncementText(data, kind, langRef.current);
+            const entry = {
+              id: eid,
+              token_number: data.token_number,
+              dept: data.department_or_service || "",
+              counter: data.counter_label || "",
+              text,
+              time: new Date().toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" }),
+            };
+            setLatestAnnouncement(entry);
+            setAnnouncementHistory((prev) => [entry, ...prev].slice(0, 8));
+            if (audioRef.current) {
+              announceStatusChange(data, kind, langRef.current, volumeRef.current);
+            }
+            return;
+          }
           if (data.event === "token_called" || data.event === "token_recalled") {
-            // Pause normal token announcements during lunch break
-            if (scheduleStateRef.current === "LUNCH_BREAK") return;
+            // Pause normal token announcements during lunch break or manual pause
+            if (scheduleStateRef.current === "LUNCH_BREAK" || feed.schedule?.tv_announcements_paused) return;
             if (category && data.category !== category) return;
             if (hospitalId && data.hospital_id && data.hospital_id !== hospitalId) return;
             if (departmentId && data.department_id && data.department_id !== departmentId) return;
@@ -157,6 +190,18 @@ export function TVDisplayPage({ defaultCategory = "" }) {
             const eid = data.event_id || `${data.token_id}:${data.event}:${data.token_number}`;
             if (seenEventsRef.current.has(eid)) return;
             seenEventsRef.current.add(eid);
+
+            const text = buildAnnouncementText(data, langRef.current);
+            const entry = {
+              id: eid,
+              token_number: data.token_number,
+              dept: data.department_or_service || "",
+              counter: data.counter_label || "",
+              text,
+              time: new Date().toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" }),
+            };
+            setLatestAnnouncement(entry);
+            setAnnouncementHistory((prev) => [entry, ...prev].slice(0, 8));
 
             setFlash(true);
             setTimeout(() => setFlash(false), 3500);
@@ -470,7 +515,6 @@ export function TVDisplayPage({ defaultCategory = "" }) {
                     <thead className="table-light">
                       <tr>
                         <th>Token</th>
-                        <th>{isBankView ? "Customer" : "Patient / Customer"}</th>
                         <th>{isBankView ? "Service" : "Department / Service"}</th>
                         <th>{isBankView ? "Counter" : "Doctor / Counter"}</th>
                         <th>Status</th>
@@ -479,7 +523,7 @@ export function TVDisplayPage({ defaultCategory = "" }) {
                     <tbody>
                       {[...(feed.now_serving || []), ...(feed.now_calling || []), ...(feed.waiting || [])].length === 0 ? (
                         <tr>
-                          <td colSpan={5} className="text-center text-muted py-4">
+                          <td colSpan={4} className="text-center text-muted py-4">
                             No active tokens in this queue today.
                           </td>
                         </tr>
@@ -487,7 +531,6 @@ export function TVDisplayPage({ defaultCategory = "" }) {
                         [...(feed.now_serving || []), ...(feed.now_calling || []), ...(feed.waiting || [])].map((t, i) => (
                           <tr key={t.id} className={t.status === "SERVING" ? "table-success" : t.status === "CALLED" ? "table-primary" : i === 0 ? "table-warning" : ""}>
                             <td className="fw-bold fs-5 tabular-nums">{t.token_number}</td>
-                            <td className="fw-semibold">{t.customer_name || "—"}</td>
                             <td>{t.department_or_service}</td>
                             <td>{t.counter_label}</td>
                             <td>
@@ -534,6 +577,33 @@ export function TVDisplayPage({ defaultCategory = "" }) {
                         ))
                       )}
                     </div>
+                  </div>
+                </div>
+              </div>
+              <div className="row g-3 mt-1">
+                <div className="col-12">
+                  <div className="sq-card p-3">
+                    <h6 className="fw-bold text-primary mb-2">
+                      <i className="bi bi-megaphone-fill me-1" />Latest Announcement &amp; History
+                    </h6>
+                    {latestAnnouncement ? (
+                      <div className="alert alert-primary py-2 px-3 small mb-2">
+                        <strong className="me-2">{latestAnnouncement.token_number}</strong>
+                        <span>{latestAnnouncement.text}</span>
+                        <span className="text-muted ms-2">({latestAnnouncement.time})</span>
+                      </div>
+                    ) : (
+                      <div className="small text-muted mb-2">Waiting for the next live announcement...</div>
+                    )}
+                    {announcementHistory.length > 0 && (
+                      <div className="d-flex flex-wrap gap-2">
+                        {announcementHistory.map((h) => (
+                          <span key={h.id} className="badge bg-light text-dark border small">
+                            {h.token_number} · {h.dept || h.counter} ({h.time})
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>

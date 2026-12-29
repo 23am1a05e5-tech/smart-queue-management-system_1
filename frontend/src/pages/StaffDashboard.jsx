@@ -1,14 +1,18 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import api, { WS_URL, getErrorMsg } from "../services/api";
-import { announceSchedule, announceToken, unlockAudio } from "../services/announce";
+import { announceSchedule, announceStatusChange, announceToken, unlockAudio } from "../services/announce";
 import { useAuth } from "../context/AuthContext";
 import { DashboardLayout } from "../layouts/DashboardLayout";
 import { StatCard, StatusBadge } from "../components/Common";
 
 export function StaffDashboard() {
   const { user } = useAuth();
+  const isAdmin = ["SUPER_ADMIN", "HOSPITAL_ADMIN", "BANK_ADMIN"].includes(user?.role);
   const [tokens, setTokens] = useState([]);
+  const [tvPaused, setTvPaused] = useState(false);
+  const [volume, setVolume] = useState(1.0);
+  const [nowMs, setNowMs] = useState(Date.now());
   const [categoryFilter, setCategoryFilter] = useState("ALL");
   const [centreFilter, setCentreFilter] = useState("");
   const [qrInput, setQrInput] = useState("");
@@ -18,6 +22,13 @@ export function StaffDashboard() {
   const [voiceOn, setVoiceOn] = useState(true);
   const [schedule, setSchedule] = useState(null);
   const prevScheduleRef = React.useRef(null);
+  const seenEventsRef = React.useRef(new Set());
+  const voiceOnRef = React.useRef(voiceOn);
+  const voiceLangRef = React.useRef(voiceLang);
+  const scheduleRef = React.useRef(schedule);
+  voiceOnRef.current = voiceOn;
+  voiceLangRef.current = voiceLang;
+  scheduleRef.current = schedule;
   const [insights, setInsights] = useState(null);
   const [smsLogs, setSmsLogs] = useState([]);
   const [noShowTimeout, setNoShowTimeout] = useState(180);
@@ -30,6 +41,9 @@ export function StaffDashboard() {
       const prev = prevScheduleRef.current;
       prevScheduleRef.current = nextSched.state;
       setSchedule(nextSched);
+      if (typeof nextSched.tv_announcements_paused === "boolean") {
+        setTvPaused(nextSched.tv_announcements_paused);
+      }
       if (prev && prev !== nextSched.state && voiceOn) {
         if (nextSched.state === "LUNCH_BREAK") {
           announceSchedule("LUNCH_BREAK", voiceLang);
@@ -110,6 +124,25 @@ export function StaffDashboard() {
         const data = JSON.parse(evt.data);
         if (data.event === "schedule_changed" && data.schedule) {
           handleScheduleChange(data.schedule);
+        } else if (data.event === "token_called" || data.event === "token_recalled") {
+          const eid = data.event_id || `${data.token_id}:${data.event}:${data.token_number}`;
+          if (!seenEventsRef.current.has(eid)) {
+            seenEventsRef.current.add(eid);
+            setMsg(`LIVE CALL: Token ${data.token_number} — ${data.department_or_service || ""} (${data.counter_label || ""})`);
+            if (voiceOnRef.current && scheduleRef.current?.state !== "LUNCH_BREAK") {
+              announceToken(data, voiceLangRef.current);
+            }
+          }
+        } else if (data.event === "token_serving" || data.event === "token_completed") {
+          const kind = data.event === "token_serving" ? "SERVING" : "COMPLETED";
+          const eid = data.event_id || `${data.token_id}:${data.event}:${data.token_number}`;
+          if (!seenEventsRef.current.has(eid)) {
+            seenEventsRef.current.add(eid);
+            setMsg(`${kind}: Token ${data.token_number} — ${data.department_or_service || ""}`);
+            if (voiceOnRef.current && scheduleRef.current?.state !== "LUNCH_BREAK") {
+              announceStatusChange(data, kind, voiceLangRef.current);
+            }
+          }
         }
       } catch {
         // ignore
@@ -255,6 +288,29 @@ export function StaffDashboard() {
     t.category === "HOSPITAL"
       ? `${t.department_name || ""}${t.doctor_name ? ` · ${t.doctor_name}` : ""}`
       : `${t.bank_service_name || ""}${t.counter_name ? ` · ${t.counter_name}` : ""}`;
+
+  useEffect(() => {
+    const t = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  const toggleTvPause = async () => {
+    try {
+      const { data } = await api.post("/tokens/toggle-tv-announcements/", { paused: !tvPaused });
+      setTvPaused(Boolean(data.tv_announcements_paused));
+      setMsg(data.tv_announcements_paused ? "Live TV announcements paused." : "Live TV announcements resumed.");
+    } catch (err) {
+      setMsg(getErrorMsg(err));
+    }
+  };
+
+  const formatCountdown = (iso) => {
+    if (!iso) return null;
+    const sec = Math.max(0, Math.floor((new Date(iso).getTime() - nowMs) / 1000));
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  };
 
   const resultAlertClass = (res) => {
     if (!res) return "alert-info";
@@ -514,9 +570,46 @@ export function StaffDashboard() {
         </div>
       </div>
 
+      <div className="sq-card p-3 mb-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div className="d-flex flex-wrap align-items-center gap-2">
+          <span className="fw-semibold small">
+            <i className="bi bi-broadcast text-primary me-1" />Live TV Controller:
+          </span>
+          <button
+            type="button"
+            className={`btn btn-sm fw-semibold ${tvPaused ? "btn-success" : "btn-warning"}`}
+            onClick={toggleTvPause}
+          >
+            <i className={`bi ${tvPaused ? "bi-play-fill" : "bi-pause-fill"} me-1`} />
+            {tvPaused ? "Resume TV Announcements" : "Pause TV Announcements"}
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm btn-outline-warning"
+            onClick={() => { unlockAudio(); announceSchedule("LUNCH_BREAK", voiceLang, volume); }}
+          >
+            Announce Lunch
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm btn-outline-success"
+            onClick={() => { unlockAudio(); announceSchedule("RESUME", voiceLang, volume); }}
+          >
+            Announce Resume
+          </button>
+        </div>
+        <div className="d-flex align-items-center gap-2 small">
+          <span>Volume</span>
+          <input type="range" min={0} max={1} step={0.1} value={volume} onChange={(e) => setVolume(Number(e.target.value))} style={{ width: 90 }} />
+          {!isAdmin && <span className="badge bg-light text-secondary border">Read-Only Queue (Admin controls status)</span>}
+        </div>
+      </div>
+
       <div className="sq-card p-3 mb-4">
         <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-          <h6 className="fw-bold mb-0">All Queue Tokens ({scopedTokens.length})</h6>
+          <h6 className="fw-bold mb-0">
+            Active Queue Tokens ({scopedTokens.filter((t) => ["WAITING", "ARRIVED", "CALLED", "SERVING"].includes(t.status)).length})
+          </h6>
           <div className="d-flex align-items-center gap-2 small">
             <span className="text-muted">
               Wait: <strong>{noShowTimeout}s</strong> · Grace: <strong>{noShowGrace}s</strong>
@@ -542,14 +635,14 @@ export function StaffDashboard() {
               </tr>
             </thead>
             <tbody>
-              {scopedTokens.length === 0 ? (
+              {scopedTokens.filter((t) => ["WAITING", "ARRIVED", "CALLED", "SERVING"].includes(t.status)).length === 0 ? (
                 <tr>
                   <td colSpan={9} className="text-center text-muted py-3">
-                    No queue tokens found.
+                    No active queue tokens right now.
                   </td>
                 </tr>
               ) : (
-                scopedTokens.map((t) => (
+                scopedTokens.filter((t) => ["WAITING", "ARRIVED", "CALLED", "SERVING"].includes(t.status)).map((t) => (
                   <tr key={t.id}>
                     <td>
                       <div className="fw-bold tabular-nums">{t.token_number}</div>
@@ -576,37 +669,46 @@ export function StaffDashboard() {
                     <td className="tabular-nums">{t.booking_date}</td>
                     <td>
                       <StatusBadge status={t.status} />
+                      {t.no_show_deadline_at && (
+                        <div className="badge bg-danger bg-opacity-10 text-danger mt-1 tabular-nums">
+                          Report in {formatCountdown(t.no_show_deadline_at)}
+                        </div>
+                      )}
                     </td>
                     <td className="text-nowrap">
-                      <button className="btn btn-sm btn-outline-primary me-1" onClick={() => setStatus(t, "CALLED")}>
-                        Call
-                      </button>
                       <button className="btn btn-sm btn-outline-info me-1" onClick={() => recallToken(t)} title="Repeat voice announcement on TV">
-                        Again
+                        Replay Announcement
                       </button>
-                      {(t.status === "CALLED" || t.status === "NO_SHOW") && (
-                        <button className="btn btn-sm btn-outline-info me-1" onClick={() => confirmArrival(t)} title="Stop auto-cancellation and mark ARRIVED">
-                          Arrived
-                        </button>
-                      )}
-                      <button className="btn btn-sm btn-outline-warning me-1" onClick={() => setStatus(t, "SERVING")}>
-                        Serve
-                      </button>
-                      <button className="btn btn-sm btn-outline-success me-1" onClick={() => setStatus(t, "COMPLETED")}>
-                        Done
-                      </button>
-                      {(t.status === "NO_SHOW" || t.status === "SKIPPED") ? (
-                        <button className="btn btn-sm btn-outline-primary" onClick={() => requeueToken(t)}>
-                          Re-queue
-                        </button>
-                      ) : (
+                      {isAdmin && (
                         <>
-                          <button className="btn btn-sm btn-outline-danger me-1" onClick={() => setStatus(t, "NO_SHOW")}>
-                            No Show
+                          <button className="btn btn-sm btn-outline-primary me-1" onClick={() => setStatus(t, "CALLED")}>
+                            Call
                           </button>
-                          <button className="btn btn-sm btn-outline-secondary" onClick={() => setStatus(t, "SKIPPED")}>
-                            Skip
+                          {(t.status === "CALLED" || t.status === "NO_SHOW") && (
+                            <button className="btn btn-sm btn-outline-info me-1" onClick={() => confirmArrival(t)} title="Stop auto-cancellation and mark ARRIVED">
+                              Arrived
+                            </button>
+                          )}
+                          <button className="btn btn-sm btn-outline-warning me-1" onClick={() => setStatus(t, "SERVING")}>
+                            Serve
                           </button>
+                          <button className="btn btn-sm btn-outline-success me-1" onClick={() => setStatus(t, "COMPLETED")}>
+                            Done
+                          </button>
+                          {(t.status === "NO_SHOW" || t.status === "SKIPPED") ? (
+                            <button className="btn btn-sm btn-outline-primary" onClick={() => requeueToken(t)}>
+                              Re-queue
+                            </button>
+                          ) : (
+                            <>
+                              <button className="btn btn-sm btn-outline-danger me-1" onClick={() => setStatus(t, "NO_SHOW")}>
+                                No Show
+                              </button>
+                              <button className="btn btn-sm btn-outline-secondary" onClick={() => setStatus(t, "SKIPPED")}>
+                                Skip
+                              </button>
+                            </>
+                          )}
                         </>
                       )}
                     </td>

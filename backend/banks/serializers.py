@@ -4,12 +4,19 @@ from banks.models import Bank, BankBranch, BankService, ServiceCounter
 
 class BankServiceSerializer(serializers.ModelSerializer):
     bank_name = serializers.CharField(source="bank.name", read_only=True)
+    branch_name = serializers.CharField(source="branch.name", read_only=True, default="All Branches")
+    state_name = serializers.CharField(source="branch.state.name", read_only=True, default="")
+    city_name = serializers.CharField(source="branch.city.name", read_only=True, default="")
+    area_name = serializers.CharField(source="branch.area.name", read_only=True, default="")
 
     class Meta:
         model = BankService
         fields = [
-            "id", "bank", "bank_name", "name", "description",
-            "avg_service_minutes", "slot_duration_minutes", "max_tokens_per_slot", "is_active",
+            "id", "bank", "bank_name", "branch", "branch_name",
+            "state_name", "city_name", "area_name",
+            "name", "description", "available_days", "available_time_slots",
+            "avg_service_minutes", "slot_duration_minutes", "max_tokens_per_slot",
+            "is_active", "created_at",
         ]
 
 

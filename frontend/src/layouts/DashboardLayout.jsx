@@ -21,6 +21,7 @@ const MENUS = {
   ],
   BANK_ADMIN: [
     { to: "/bank-admin/dashboard", label: "Bank Admin", icon: "bi-bank" },
+    { to: "/bank-admin/services", label: "Banking Services", icon: "bi-list-check" },
     { to: "/staff/dashboard", label: "Queue & QR Console", icon: "bi-qr-code-scan" },
     { to: "/tv-display", label: "Live TV Display", icon: "bi-tv" },
   ],
@@ -35,6 +36,7 @@ const MENUS = {
     { to: "/bank-admin/banks", label: "Banks", icon: "bi-bank" },
     { to: "/bank-admin/branches", label: "Branches", icon: "bi-building" },
     { to: "/bank-admin/counters", label: "Counters", icon: "bi-window" },
+    { to: "/bank-admin/services", label: "Banking Services", icon: "bi-list-check" },
     { to: "/bank-admin/tokens", label: "Bank Tokens", icon: "bi-ticket-detailed" },
     { section: "Operations" },
     { to: "/staff/dashboard", label: "Queue & QR Console", icon: "bi-qr-code-scan" },

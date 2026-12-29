@@ -84,8 +84,8 @@ class BankBranchViewSet(viewsets.ModelViewSet):
 
 class BankServiceViewSet(viewsets.ModelViewSet):
     serializer_class = BankServiceSerializer
-    filterset_fields = ["bank", "is_active"]
-    search_fields = ["name", "bank__name"]
+    filterset_fields = ["bank", "branch", "is_active"]
+    search_fields = ["name", "description", "bank__name", "branch__name"]
     pagination_class = None
 
     def get_permissions(self):
@@ -94,10 +94,19 @@ class BankServiceViewSet(viewsets.ModelViewSet):
         return [IsBankAdminOrSuper()]
 
     def get_queryset(self):
-        qs = BankService.objects.select_related("bank")
+        qs = BankService.objects.select_related(
+            "bank", "branch", "branch__state", "branch__city", "branch__area"
+        )
         scoped_id = _bank_admin_scope(self.request.user)
         if scoped_id:
             qs = qs.filter(bank_id=scoped_id)
+        for_branch = (self.request.query_params.get("for_branch") or "").strip()
+        if for_branch:
+            br = BankBranch.objects.filter(id=for_branch).first()
+            if br:
+                qs = qs.filter(bank_id=br.bank_id).filter(Q(branch_id=br.id) | Q(branch__isnull=True))
+            else:
+                return qs.none()
         return qs
 
 

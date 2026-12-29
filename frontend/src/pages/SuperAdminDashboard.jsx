@@ -38,8 +38,11 @@ export function SuperAdminDashboard() {
   const [queueCfg, setQueueCfg] = useState({
     no_show_timeout_seconds: 180,
     no_show_grace_seconds: 120,
-    auto_cancel_enabled: true,
+    auto_cancel_enabled: false,
     sms_enabled: true,
+    lunch_start_time: "12:30",
+    lunch_end_time: "13:30",
+    closing_time: "18:00",
   });
 
   const loadAll = useCallback(async () => {
@@ -255,6 +258,33 @@ export function SuperAdminDashboard() {
                   />
                   <label className="form-check-label small" htmlFor="cfg-sms">SMS Alerts</label>
                 </div>
+              </div>
+              <div className="col-md-2">
+                <label className="form-label small fw-semibold mb-1">Lunch Start (IST)</label>
+                <input
+                  type="time"
+                  className="form-control form-control-sm"
+                  value={queueCfg.lunch_start_time || "12:30"}
+                  onChange={(e) => setQueueCfg({ ...queueCfg, lunch_start_time: e.target.value })}
+                />
+              </div>
+              <div className="col-md-2">
+                <label className="form-label small fw-semibold mb-1">Lunch End (IST)</label>
+                <input
+                  type="time"
+                  className="form-control form-control-sm"
+                  value={queueCfg.lunch_end_time || "13:30"}
+                  onChange={(e) => setQueueCfg({ ...queueCfg, lunch_end_time: e.target.value })}
+                />
+              </div>
+              <div className="col-md-2">
+                <label className="form-label small fw-semibold mb-1">Closing Time (IST)</label>
+                <input
+                  type="time"
+                  className="form-control form-control-sm"
+                  value={queueCfg.closing_time || "18:00"}
+                  onChange={(e) => setQueueCfg({ ...queueCfg, closing_time: e.target.value })}
+                />
               </div>
               <div className="col-md-2">
                 <button type="submit" className="btn btn-primary btn-sm w-100 fw-semibold">

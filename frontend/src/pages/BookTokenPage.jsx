@@ -270,7 +270,7 @@ export function BookTokenPage() {
     if (!br) return () => { active = false; };
     setLoadingBankServices(true);
     api
-      .get("/banks/services/", { params: { bank: br.bank, is_active: "true" } })
+      .get("/banks/services/", { params: { for_branch: selectedBranch, is_active: "true" } })
       .then((r) => { if (active) setBankServices(r.data.results || r.data); })
       .catch(() => { if (active) setBankServices([]); })
       .finally(() => { if (active) setLoadingBankServices(false); });
