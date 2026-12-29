@@ -77,6 +77,7 @@ class DoctorAvailability(models.Model):
     end_time = models.TimeField(default="17:00")
     slot_duration_minutes = models.PositiveIntegerField(default=15)
     max_tokens_per_day = models.PositiveIntegerField(default=40)
+    max_tokens_per_slot = models.PositiveIntegerField(default=5)
 
     class Meta:
         db_table = "doctor_availabilities"

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import api, { WS_URL, getErrorMsg } from "../services/api";
-import { announceToken } from "../services/announce";
+import { announceSchedule, announceToken, unlockAudio } from "../services/announce";
 import { useAuth } from "../context/AuthContext";
 import { DashboardLayout } from "../layouts/DashboardLayout";
 import { StatCard, StatusBadge } from "../components/Common";
@@ -16,19 +16,39 @@ export function StaffDashboard() {
   const [verifying, setVerifying] = useState(false);
   const [voiceLang, setVoiceLang] = useState("en");
   const [voiceOn, setVoiceOn] = useState(true);
+  const [schedule, setSchedule] = useState(null);
+  const prevScheduleRef = React.useRef(null);
   const [insights, setInsights] = useState(null);
   const [smsLogs, setSmsLogs] = useState([]);
   const [noShowTimeout, setNoShowTimeout] = useState(180);
   const [noShowGrace, setNoShowGrace] = useState(120);
   const [msg, setMsg] = useState("");
 
+  const handleScheduleChange = useCallback(
+    (nextSched) => {
+      if (!nextSched?.state) return;
+      const prev = prevScheduleRef.current;
+      prevScheduleRef.current = nextSched.state;
+      setSchedule(nextSched);
+      if (prev && prev !== nextSched.state && voiceOn) {
+        if (nextSched.state === "LUNCH_BREAK") {
+          announceSchedule("LUNCH_BREAK", voiceLang);
+        } else if (prev === "LUNCH_BREAK" && nextSched.state === "OPEN") {
+          announceSchedule("RESUME", voiceLang);
+        }
+      }
+    },
+    [voiceOn, voiceLang]
+  );
+
   const loadTokens = useCallback(async () => {
     try {
-      const [tRes, iRes, sRes, cRes] = await Promise.all([
+      const [tRes, iRes, sRes, cRes, schRes] = await Promise.all([
         api.get("/tokens/"),
         api.get("/tokens/ai-insights/"),
         api.get("/tokens/sms-logs/"),
         api.get("/tokens/queue-config/"),
+        api.get("/tokens/schedule-status/"),
       ]);
       setTokens(tRes.data.results || tRes.data);
       setInsights(iRes.data);
@@ -39,10 +59,11 @@ export function StaffDashboard() {
       if (cRes.data?.no_show_grace_seconds) {
         setNoShowGrace(cRes.data.no_show_grace_seconds);
       }
+      handleScheduleChange(schRes.data);
     } catch {
       // ignore
     }
-  }, []);
+  }, [handleScheduleChange]);
 
   const confirmArrival = async (tok) => {
     try {
@@ -84,13 +105,23 @@ export function StaffDashboard() {
   useEffect(() => {
     loadTokens();
     const ws = new WebSocket(WS_URL);
-    ws.onmessage = () => loadTokens();
+    ws.onmessage = (evt) => {
+      try {
+        const data = JSON.parse(evt.data);
+        if (data.event === "schedule_changed" && data.schedule) {
+          handleScheduleChange(data.schedule);
+        }
+      } catch {
+        // ignore
+      }
+      loadTokens();
+    };
     const timer = setInterval(loadTokens, 7000);
     return () => {
       ws.close();
       clearInterval(timer);
     };
-  }, [loadTokens]);
+  }, [loadTokens, handleScheduleChange]);
 
   const centreOptions = useMemo(() => {
     const map = new Map();
@@ -126,7 +157,7 @@ export function StaffDashboard() {
       const { data } = await api.post("/tokens/call-next/", payload);
       const tok = data.token;
       setMsg(`Called token ${tok.token_number} (${tok.token_reference})!`);
-      if (voiceOn) {
+      if (voiceOn && schedule?.state !== "LUNCH_BREAK") {
         announceToken(
           {
             token_number: tok.token_number,
@@ -150,7 +181,7 @@ export function StaffDashboard() {
     try {
       await api.post(`/tokens/${tok.id}/recall/`);
       setMsg(`Repeated announcement for token ${tok.token_number} (${tok.token_reference}) on TV Display!`);
-      if (voiceOn) {
+      if (voiceOn && schedule?.state !== "LUNCH_BREAK") {
         announceToken(
           {
             token_number: tok.token_number,
@@ -242,6 +273,30 @@ export function StaffDashboard() {
           {user.assignment.hospital_name || user.assignment.branch_name || "All Queues"}
           {user.assignment.department_name ? ` — ${user.assignment.department_name}` : ""}
           {user.assignment.counter_name ? ` — ${user.assignment.counter_name}` : ""}
+        </div>
+      )}
+      {schedule?.state === "LUNCH_BREAK" && (
+        <div className="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 small mb-3">
+          <div>
+            <i className="bi bi-cup-hot-fill me-2" />
+            <strong>Lunch Break (12:30 PM – 1:30 PM IST):</strong> Normal token announcements are paused. Waiting tokens remain safely preserved.
+          </div>
+          <button
+            type="button"
+            className="btn btn-sm btn-warning fw-semibold"
+            onClick={() => {
+              unlockAudio();
+              announceSchedule("LUNCH_BREAK", voiceLang);
+            }}
+          >
+            <i className="bi bi-megaphone-fill me-1" /> Announce Lunch Break
+          </button>
+        </div>
+      )}
+      {schedule?.state === "SERVICE_CLOSED" && (
+        <div className="alert alert-danger py-2 small mb-3">
+          <i className="bi bi-door-closed-fill me-2" />
+          <strong>Service Closed (6:00 PM IST):</strong> {schedule.message}
         </div>
       )}
       {msg && <div className="alert alert-info py-2 small">{msg}</div>}

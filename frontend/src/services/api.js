@@ -1,7 +1,9 @@
 import axios from "axios";
 
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "/api";
+
 const api = axios.create({
-  baseURL: "/api",
+  baseURL: API_BASE_URL,
   headers: { "Content-Type": "application/json" },
   timeout: 25000,
 });
@@ -12,7 +14,9 @@ export const TOKEN_KEYS = {
   USER: "sqhb_user",
 };
 
-export const WS_URL = `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}/ws/queue/`;
+export const WS_URL =
+  import.meta.env.VITE_WS_BASE_URL ||
+  `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}/ws/queue/`;
 
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem(TOKEN_KEYS.ACCESS);

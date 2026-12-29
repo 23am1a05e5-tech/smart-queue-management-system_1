@@ -6,9 +6,9 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.models import User, UserRole
-from accounts.permissions import IsStaffOrAdmin
+from accounts.permissions import IsAdminOnly, IsStaffOrAdmin
 from banks.models import Bank, BankBranch, BankService, ServiceCounter
-from hospitals.models import Doctor, Hospital, HospitalDepartment
+from hospitals.models import Doctor, DoctorAvailability, Hospital, HospitalDepartment
 from tokens_app.models import DigitalToken, NoShowHistory, QRTokenReference, QueueConfig, SMSNotification, TokenCategory, TokenStatus
 from tokens_app.serializers import DigitalTokenSerializer
 from tokens_app.services import (
@@ -18,6 +18,53 @@ from tokens_app.services import (
     recall_token,
     transition_token,
 )
+
+
+DEFAULT_SLOTS = [
+    "09:00 AM - 09:30 AM",
+    "09:30 AM - 10:00 AM",
+    "10:00 AM - 10:30 AM",
+    "10:30 AM - 11:00 AM",
+    "11:00 AM - 11:30 AM",
+    "11:30 AM - 12:00 PM",
+    "02:00 PM - 02:30 PM",
+    "02:30 PM - 03:00 PM",
+    "03:00 PM - 03:30 PM",
+    "04:00 PM - 04:30 PM",
+]
+
+
+def _fmt_12h(total_minutes):
+    h24 = (total_minutes // 60) % 24
+    m = total_minutes % 60
+    suffix = "PM" if h24 >= 12 else "AM"
+    h12 = 12 if h24 % 12 == 0 else h24 % 12
+    return f"{h12:02d}:{m:02d} {suffix}"
+
+
+def _build_range_slots(start_time, end_time, step_minutes):
+    if not start_time or not end_time:
+        return list(DEFAULT_SLOTS)
+    start_m = start_time.hour * 60 + start_time.minute
+    end_m = end_time.hour * 60 + end_time.minute
+    step = max(10, int(step_minutes or 30))
+    out = []
+    cur = start_m
+    while cur + step <= end_m:
+        out.append(f"{_fmt_12h(cur)} - {_fmt_12h(cur + step)}")
+        cur += step
+    return out or list(DEFAULT_SLOTS)
+
+
+def _get_slot_capacity(category, doctor=None, bank_service=None):
+    if category == TokenCategory.HOSPITAL and doctor is not None:
+        av = DoctorAvailability.objects.filter(doctor=doctor).first()
+        if av and av.max_tokens_per_slot:
+            return av.max_tokens_per_slot
+    if category == TokenCategory.BANK and bank_service is not None:
+        if bank_service.max_tokens_per_slot:
+            return bank_service.max_tokens_per_slot
+    return 5
 
 
 class DigitalTokenViewSet(viewsets.ReadOnlyModelViewSet):
@@ -54,6 +101,78 @@ class DigitalTokenViewSet(viewsets.ReadOnlyModelViewSet):
                 return qs.filter(bank_branch_id=sp.bank_branch_id)
         return qs
 
+    @action(detail=False, methods=["get"], url_path="available-slots", permission_classes=[AllowAny])
+    def available_slots(self, request):
+        """Return configured time slots with live booked count & remaining capacity."""
+        category = (request.query_params.get("category") or "").strip().upper()
+        booking_date_str = request.query_params.get("booking_date") or str(timezone.localdate())
+        try:
+            booking_date = timezone.datetime.strptime(booking_date_str, "%Y-%m-%d").date()
+        except Exception:
+            return Response({"detail": "Invalid booking_date. Use YYYY-MM-DD."}, status=400)
+
+        slot_labels = list(DEFAULT_SLOTS)
+        capacity = 5
+        counts_qs = DigitalToken.objects.filter(booking_date=booking_date).exclude(status=TokenStatus.CANCELLED)
+
+        if category == TokenCategory.HOSPITAL:
+            hospital_id = request.query_params.get("hospital")
+            dept_id = request.query_params.get("department")
+            doctor_id = request.query_params.get("doctor")
+            counts_qs = counts_qs.filter(category=TokenCategory.HOSPITAL)
+            if hospital_id:
+                counts_qs = counts_qs.filter(hospital_id=hospital_id)
+            if dept_id:
+                counts_qs = counts_qs.filter(department_id=dept_id)
+            if doctor_id:
+                counts_qs = counts_qs.filter(doctor_id=doctor_id)
+                avails = list(DoctorAvailability.objects.filter(doctor_id=doctor_id))
+                if avails:
+                    built = []
+                    for av in avails:
+                        built.extend(_build_range_slots(av.start_time, av.end_time, av.slot_duration_minutes))
+                    slot_labels = list(dict.fromkeys(built))
+                    capacity = avails[0].max_tokens_per_slot or 5
+            elif hospital_id:
+                hosp = Hospital.objects.filter(id=hospital_id).first()
+                if hosp:
+                    slot_labels = _build_range_slots(hosp.opening_time, hosp.closing_time, 30)
+        elif category == TokenCategory.BANK:
+            branch_id = request.query_params.get("bank_branch")
+            service_id = request.query_params.get("bank_service")
+            counts_qs = counts_qs.filter(category=TokenCategory.BANK)
+            step = 30
+            if service_id:
+                svc = BankService.objects.filter(id=service_id).first()
+                if svc:
+                    step = svc.slot_duration_minutes or 30
+                    capacity = svc.max_tokens_per_slot or 5
+                counts_qs = counts_qs.filter(bank_service_id=service_id)
+            if branch_id:
+                counts_qs = counts_qs.filter(bank_branch_id=branch_id)
+                br = BankBranch.objects.filter(id=branch_id).first()
+                if br:
+                    slot_labels = _build_range_slots(br.opening_time, br.closing_time, step)
+        else:
+            return Response({"slots": []})
+
+        from django.db.models import Count
+        booked_map = dict(
+            counts_qs.values_list("booking_time_slot").annotate(c=Count("id")).values_list("booking_time_slot", "c")
+        )
+        slots = []
+        for label in slot_labels:
+            booked = int(booked_map.get(label, 0))
+            remaining = max(0, capacity - booked)
+            slots.append({
+                "label": label,
+                "booked": booked,
+                "capacity": capacity,
+                "remaining": remaining,
+                "is_full": booked >= capacity,
+            })
+        return Response({"date": str(booking_date), "category": category, "slots": slots})
+
     @action(detail=False, methods=["post"], url_path="book")
     def book(self, request):
         category = request.data.get("category")
@@ -68,11 +187,33 @@ class DigitalTokenViewSet(viewsets.ReadOnlyModelViewSet):
 
         try:
             if category == TokenCategory.HOSPITAL:
-                hospital = Hospital.objects.get(id=request.data.get("hospital"))
+                hospital = Hospital.objects.select_related("state", "state__country", "city", "area").get(id=request.data.get("hospital"))
+                if not hospital.is_active:
+                    return Response({"detail": "This hospital is currently inactive and cannot accept new bookings."}, status=400)
+                if hospital.state.country_id and not hospital.state.country.is_active:
+                    return Response({"detail": "Bookings are disabled because this country is currently inactive."}, status=400)
+                if not (hospital.state.is_active and hospital.city.is_active and hospital.area.is_active):
+                    return Response({"detail": "Bookings are disabled because this hospital's location is currently inactive."}, status=400)
                 department = HospitalDepartment.objects.get(id=request.data.get("department"), hospital=hospital)
+                if not department.is_active:
+                    return Response({"detail": "This department is currently inactive and cannot accept new bookings."}, status=400)
                 doctor = None
                 if request.data.get("doctor"):
-                    doctor = Doctor.objects.get(id=request.data.get("doctor"), department=department)
+                    doctor = Doctor.objects.get(id=request.data.get("doctor"), hospital=hospital, department=department)
+                    if not doctor.is_available:
+                        return Response({"detail": "The selected doctor is currently unavailable for bookings."}, status=400)
+                slot_cap = _get_slot_capacity(TokenCategory.HOSPITAL, doctor=doctor)
+                booked_in_slot = DigitalToken.objects.filter(
+                    category=TokenCategory.HOSPITAL,
+                    hospital=hospital,
+                    department=department,
+                    booking_date=booking_date,
+                    booking_time_slot=booking_time_slot,
+                ).exclude(status=TokenStatus.CANCELLED)
+                if doctor is not None:
+                    booked_in_slot = booked_in_slot.filter(doctor=doctor)
+                if booked_in_slot.count() >= slot_cap:
+                    return Response({"detail": f"Time slot {booking_time_slot} is fully booked ({slot_cap}/{slot_cap}). Please choose another slot."}, status=status.HTTP_409_CONFLICT)
                 token = book_digital_token(
                     customer=request.user,
                     category=TokenCategory.HOSPITAL,
@@ -84,8 +225,26 @@ class DigitalTokenViewSet(viewsets.ReadOnlyModelViewSet):
                     notes=notes,
                 )
             elif category == TokenCategory.BANK:
-                branch = BankBranch.objects.select_related("bank").get(id=request.data.get("bank_branch"))
+                branch = BankBranch.objects.select_related("bank", "state", "state__country", "city", "area").get(id=request.data.get("bank_branch"))
+                if not branch.is_active or not branch.bank.is_active:
+                    return Response({"detail": "This bank branch is currently inactive and cannot accept new bookings."}, status=400)
+                if branch.state.country_id and not branch.state.country.is_active:
+                    return Response({"detail": "Bookings are disabled because this country is currently inactive."}, status=400)
+                if not (branch.state.is_active and branch.city.is_active and branch.area.is_active):
+                    return Response({"detail": "Bookings are disabled because this branch's location is currently inactive."}, status=400)
                 service = BankService.objects.get(id=request.data.get("bank_service"), bank=branch.bank)
+                if not service.is_active:
+                    return Response({"detail": "This banking service is currently inactive and cannot accept new bookings."}, status=400)
+                slot_cap = _get_slot_capacity(TokenCategory.BANK, bank_service=service)
+                booked_in_slot = DigitalToken.objects.filter(
+                    category=TokenCategory.BANK,
+                    bank_branch=branch,
+                    bank_service=service,
+                    booking_date=booking_date,
+                    booking_time_slot=booking_time_slot,
+                ).exclude(status=TokenStatus.CANCELLED)
+                if booked_in_slot.count() >= slot_cap:
+                    return Response({"detail": f"Time slot {booking_time_slot} is fully booked ({slot_cap}/{slot_cap}). Please choose another slot."}, status=status.HTTP_409_CONFLICT)
                 counter = ServiceCounter.objects.filter(branch=branch, is_open=True).first()
                 token = book_digital_token(
                     customer=request.user,
@@ -114,23 +273,30 @@ class DigitalTokenViewSet(viewsets.ReadOnlyModelViewSet):
             status=status.HTTP_201_CREATED,
         )
 
-    @action(detail=True, methods=["post"], url_path="cancel")
+    @action(detail=True, methods=["post"], url_path="cancel", permission_classes=[IsAdminOnly])
     def cancel(self, request, pk=None):
         token = self.get_object()
-        if request.user.role == UserRole.CUSTOMER and token.customer_id != request.user.id:
-            return Response({"detail": "You can only cancel your own tokens."}, status=403)
         if token.status in (TokenStatus.COMPLETED, TokenStatus.CANCELLED):
             return Response({"detail": f"Cannot cancel a token that is already {token.status}."}, status=400)
-        transition_token(token, TokenStatus.CANCELLED, request.user, "Cancelled by user")
+        try:
+            transition_token(token, TokenStatus.CANCELLED, request.user, request.data.get("remarks", "Cancelled by admin"))
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=400)
+        token.refresh_from_db()
         return Response({"success": True, "token": DigitalTokenSerializer(token).data})
 
-    @action(detail=True, methods=["post"], url_path="update-status", permission_classes=[IsStaffOrAdmin])
+    @action(detail=True, methods=["post"], url_path="update-status", permission_classes=[IsAdminOnly])
     def update_status(self, request, pk=None):
         token = self.get_object()
         new_status = request.data.get("status", "").upper()
         if new_status not in TokenStatus.values:
             return Response({"detail": f"Invalid status. Allowed: {TokenStatus.values}"}, status=400)
-        transition_token(token, new_status, request.user, request.data.get("remarks", ""))
+        if token.status == new_status:
+            return Response({"detail": f"Token {token.token_number} is already {new_status}."}, status=400)
+        try:
+            transition_token(token, new_status, request.user, request.data.get("remarks", ""))
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=400)
         token.refresh_from_db()
         return Response({"success": True, "token": DigitalTokenSerializer(token).data})
 

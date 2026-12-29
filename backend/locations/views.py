@@ -2,8 +2,8 @@ from django.db.models import Count
 from rest_framework import viewsets
 from rest_framework.permissions import AllowAny
 from accounts.permissions import IsSuperAdmin
-from locations.models import Area, City, State
-from locations.serializers import AreaSerializer, CitySerializer, StateSerializer
+from locations.models import Area, City, Country, State
+from locations.serializers import AreaSerializer, CitySerializer, CountrySerializer, StateSerializer
 
 
 class _BaseLocationViewSet(viewsets.ModelViewSet):
@@ -15,12 +15,22 @@ class _BaseLocationViewSet(viewsets.ModelViewSet):
         return [IsSuperAdmin()]
 
 
-class StateViewSet(_BaseLocationViewSet):
-    serializer_class = StateSerializer
+class CountryViewSet(_BaseLocationViewSet):
+    serializer_class = CountrySerializer
+    filterset_fields = ["is_active"]
     search_fields = ["name", "code"]
 
     def get_queryset(self):
-        return State.objects.annotate(cities_count=Count("cities", distinct=True))
+        return Country.objects.annotate(states_count=Count("states", distinct=True))
+
+
+class StateViewSet(_BaseLocationViewSet):
+    serializer_class = StateSerializer
+    filterset_fields = ["country", "is_active"]
+    search_fields = ["name", "code", "country__name"]
+
+    def get_queryset(self):
+        return State.objects.select_related("country").annotate(cities_count=Count("cities", distinct=True))
 
 
 class CityViewSet(_BaseLocationViewSet):

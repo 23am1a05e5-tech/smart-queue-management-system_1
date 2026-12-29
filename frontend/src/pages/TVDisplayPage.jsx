@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import api, { WS_URL } from "../services/api";
-import { announceToken } from "../services/announce";
+import { announceSchedule, announceToken, unlockAudio } from "../services/announce";
+
+const LUNCH_REPEAT_MS = 10 * 60 * 1000; // Repeat lunch announcement every 10 minutes
 
 export function TVDisplayPage({ defaultCategory = "" }) {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -28,17 +30,50 @@ export function TVDisplayPage({ defaultCategory = "" }) {
   const [now, setNow] = useState(new Date());
   const [wsConnected, setWsConnected] = useState(false);
   const [audioEnabled, setAudioEnabled] = useState(true);
+  const [audioUnlocked, setAudioUnlocked] = useState(false);
   const [lang, setLang] = useState("en");
   const [volume, setVolume] = useState(1.0);
   const [flash, setFlash] = useState(false);
 
   const seenEventsRef = useRef(new Set());
+  const prevScheduleStateRef = useRef(null);
+  const scheduleStateRef = useRef(null);
   const audioRef = useRef(audioEnabled);
   const langRef = useRef(lang);
   const volumeRef = useRef(volume);
   audioRef.current = audioEnabled;
   langRef.current = lang;
   volumeRef.current = volume;
+
+  const handleScheduleTransition = useCallback((nextSchedule) => {
+    const nextState = nextSchedule?.state || null;
+    if (!nextState) return;
+    const prevState = prevScheduleStateRef.current;
+    scheduleStateRef.current = nextState;
+
+    if (prevState !== nextState) {
+      prevScheduleStateRef.current = nextState;
+      if (!audioRef.current) return;
+      if (nextState === "LUNCH_BREAK") {
+        announceSchedule("LUNCH_BREAK", langRef.current, volumeRef.current);
+      } else if (prevState === "LUNCH_BREAK" && nextState === "OPEN") {
+        announceSchedule("RESUME", langRef.current, volumeRef.current);
+      } else if (prevState === "OPEN" && nextState === "SERVICE_CLOSED") {
+        announceSchedule("SERVICE_CLOSED", langRef.current, volumeRef.current);
+      }
+    }
+  }, []);
+
+  // Repeat lunch break announcement every 10 minutes (not continuously)
+  useEffect(() => {
+    if (feed.schedule?.state !== "LUNCH_BREAK") return;
+    const repeatTimer = setInterval(() => {
+      if (audioRef.current) {
+        announceSchedule("LUNCH_BREAK", langRef.current, volumeRef.current);
+      }
+    }, LUNCH_REPEAT_MS);
+    return () => clearInterval(repeatTimer);
+  }, [feed.schedule?.state]);
 
   useEffect(() => {
     if (defaultCategory && !searchParams.get("category")) {
@@ -77,10 +112,11 @@ export function TVDisplayPage({ defaultCategory = "" }) {
     try {
       const { data } = await api.get("/tokens/tv-display/", { params });
       setFeed(data);
+      handleScheduleTransition(data?.schedule);
     } catch {
       // ignore transient network errors
     }
-  }, [category, hospitalId, departmentId, branchId]);
+  }, [category, hospitalId, departmentId, branchId, handleScheduleTransition]);
 
   useEffect(() => {
     loadFeed();
@@ -107,9 +143,12 @@ export function TVDisplayPage({ defaultCategory = "" }) {
           const data = JSON.parse(evt.data);
           if (data.event === "schedule_changed" && data.schedule) {
             setFeed((prev) => ({ ...prev, schedule: data.schedule }));
+            handleScheduleTransition(data.schedule);
           }
           loadFeed();
           if (data.event === "token_called" || data.event === "token_recalled") {
+            // Pause normal token announcements during lunch break
+            if (scheduleStateRef.current === "LUNCH_BREAK") return;
             if (category && data.category !== category) return;
             if (hospitalId && data.hospital_id && data.hospital_id !== hospitalId) return;
             if (departmentId && data.department_id && data.department_id !== departmentId) return;
@@ -287,16 +326,48 @@ export function TVDisplayPage({ defaultCategory = "" }) {
           <button
             type="button"
             className={`btn btn-sm ${audioEnabled ? "btn-success" : "btn-outline-light"}`}
-            onClick={() => setAudioEnabled((v) => !v)}
+            onClick={() => {
+              unlockAudio();
+              setAudioUnlocked(true);
+              setAudioEnabled((v) => !v);
+            }}
           >
             <i className={`bi ${audioEnabled ? "bi-volume-up-fill" : "bi-volume-mute-fill"}`} />
           </button>
 
+          {!audioUnlocked && (
+            <button
+              type="button"
+              className="btn btn-sm btn-warning fw-semibold"
+              onClick={() => {
+                unlockAudio();
+                setAudioUnlocked(true);
+                setAudioEnabled(true);
+                if (feed.schedule?.state === "LUNCH_BREAK") {
+                  announceSchedule("LUNCH_BREAK", lang, volume);
+                } else if (current) {
+                  announceToken(current, lang, volume);
+                }
+              }}
+              title="Click once to enable browser TV voice audio"
+            >
+              <i className="bi bi-broadcast me-1" /> Activate Voice
+            </button>
+          )}
+
           <button
             type="button"
             className="btn btn-sm btn-warning fw-semibold"
-            disabled={!current}
-            onClick={() => current && announceToken(current, lang, volume)}
+            disabled={!current && feed.schedule?.state !== "LUNCH_BREAK"}
+            onClick={() => {
+              unlockAudio();
+              setAudioUnlocked(true);
+              if (feed.schedule?.state === "LUNCH_BREAK") {
+                announceSchedule("LUNCH_BREAK", lang, volume);
+              } else if (current) {
+                announceToken(current, lang, volume);
+              }
+            }}
             title="Announce Again"
           >
             <i className="bi bi-megaphone-fill me-1" /> Repeat

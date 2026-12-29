@@ -1565,12 +1565,32 @@ export function HospitalAdminDashboard({ initialView = "dashboard" }) {
                         <td className="text-end text-nowrap">
                           <button
                             className="btn btn-sm btn-outline-primary me-1"
+                            disabled={["COMPLETED", "CANCELLED", "CALLED", "SERVING"].includes(t.status)}
                             onClick={() => updateStatus(t, "CALLED")}
                           >
                             Call
                           </button>
                           <button
+                            className="btn btn-sm btn-outline-warning me-1"
+                            disabled={!["WAITING", "CALLED", "ARRIVED"].includes(t.status)}
+                            onClick={() => updateStatus(t, "SERVING")}
+                          >
+                            Serving
+                          </button>
+                          <button
+                            className="btn btn-sm btn-outline-danger me-1"
+                            disabled={["COMPLETED", "CANCELLED"].includes(t.status)}
+                            onClick={() => {
+                              if (window.confirm(`Cancel token ${t.token_number}?`)) {
+                                updateStatus(t, "CANCELLED");
+                              }
+                            }}
+                          >
+                            Cancel
+                          </button>
+                          <button
                             className="btn btn-sm btn-outline-success me-1"
+                            disabled={t.status !== "SERVING"}
                             onClick={() => updateStatus(t, "COMPLETED")}
                           >
                             Complete

@@ -14,17 +14,27 @@ export function SuperAdminDashboard() {
   const [stats, setStats] = useState({});
   const [hospitals, setHospitals] = useState([]);
   const [banks, setBanks] = useState([]);
+  const [countries, setCountries] = useState([]);
   const [states, setStates] = useState([]);
   const [cities, setCities] = useState([]);
   const [areas, setAreas] = useState([]);
+  const [doctors, setDoctors] = useState([]);
+  const [availabilities, setAvailabilities] = useState([]);
+  const [bankServices, setBankServices] = useState([]);
   const [users, setUsers] = useState([]);
   const [tokens, setTokens] = useState([]);
   const [drafts, setDrafts] = useState({});
   const [msg, setMsg] = useState("");
 
-  const [newState, setNewState] = useState({ name: "", code: "" });
+  const [newCountry, setNewCountry] = useState({ name: "", code: "" });
+  const [newState, setNewState] = useState({ country: "", name: "", code: "" });
   const [newCity, setNewCity] = useState({ state: "", name: "" });
   const [newArea, setNewArea] = useState({ city: "", name: "" });
+  const [newAvail, setNewAvail] = useState({
+    doctor: "", day_of_week: "MON-SAT", start_time: "09:00", end_time: "17:00",
+    slot_duration_minutes: 15, max_tokens_per_day: 40, max_tokens_per_slot: 5,
+  });
+  const [serviceDrafts, setServiceDrafts] = useState({});
   const [queueCfg, setQueueCfg] = useState({
     no_show_timeout_seconds: 180,
     no_show_grace_seconds: 120,
@@ -33,26 +43,34 @@ export function SuperAdminDashboard() {
   });
 
   const loadAll = useCallback(async () => {
-    const [a, h, b, st, ci, ar, u, t, cfg] = await Promise.all([
+    const [a, h, b, co, st, ci, ar, u, t, cfg, docs, avs, bsvcs] = await Promise.all([
       api.get("/tokens/analytics/"),
       api.get("/hospitals/"),
       api.get("/banks/"),
+      api.get("/locations/countries/"),
       api.get("/locations/states/"),
       api.get("/locations/cities/"),
       api.get("/locations/areas/"),
       api.get("/auth/users/"),
       api.get("/tokens/"),
       api.get("/tokens/queue-config/"),
+      api.get("/hospitals/doctors/"),
+      api.get("/hospitals/availability/"),
+      api.get("/banks/services/"),
     ]);
     setStats(a.data);
     setHospitals(h.data.results || h.data);
     setBanks(b.data.results || b.data);
-    setStates(st.data);
-    setCities(ci.data);
-    setAreas(ar.data);
+    setCountries(Array.isArray(co.data) ? co.data : co.data.results || []);
+    setStates(Array.isArray(st.data) ? st.data : st.data.results || []);
+    setCities(Array.isArray(ci.data) ? ci.data : ci.data.results || []);
+    setAreas(Array.isArray(ar.data) ? ar.data : ar.data.results || []);
     setUsers(u.data.results || u.data);
     setTokens(t.data.results || t.data);
     if (cfg.data) setQueueCfg(cfg.data);
+    setDoctors(Array.isArray(docs.data) ? docs.data : docs.data.results || []);
+    setAvailabilities(Array.isArray(avs.data) ? avs.data : avs.data.results || []);
+    setBankServices(Array.isArray(bsvcs.data) ? bsvcs.data : bsvcs.data.results || []);
   }, []);
 
   const saveQueueCfg = async (e) => {
@@ -79,24 +97,67 @@ export function SuperAdminDashboard() {
     }
   };
 
+  const addCountry = async (e) => {
+    e.preventDefault();
+    try { await api.post("/locations/countries/", newCountry); setNewCountry({ name: "", code: "" }); setMsg("Country added."); loadAll(); } catch (err) { setMsg(getErrorMsg(err)); }
+  };
   const addState = async (e) => {
     e.preventDefault();
-    try { await api.post("/locations/states/", newState); setNewState({ name: "", code: "" }); loadAll(); } catch (err) { setMsg(getErrorMsg(err)); }
+    try { await api.post("/locations/states/", { ...newState, country: newState.country || null }); setNewState({ ...newState, name: "", code: "" }); setMsg("State added."); loadAll(); } catch (err) { setMsg(getErrorMsg(err)); }
   };
   const addCity = async (e) => {
     e.preventDefault();
-    try { await api.post("/locations/cities/", newCity); setNewCity({ ...newCity, name: "" }); loadAll(); } catch (err) { setMsg(getErrorMsg(err)); }
+    try { await api.post("/locations/cities/", newCity); setNewCity({ ...newCity, name: "" }); setMsg("City added."); loadAll(); } catch (err) { setMsg(getErrorMsg(err)); }
   };
   const addArea = async (e) => {
     e.preventDefault();
-    try { await api.post("/locations/areas/", newArea); setNewArea({ ...newArea, name: "" }); loadAll(); } catch (err) { setMsg(getErrorMsg(err)); }
+    try { await api.post("/locations/areas/", newArea); setNewArea({ ...newArea, name: "" }); setMsg("Area added."); loadAll(); } catch (err) { setMsg(getErrorMsg(err)); }
+  };
+  const toggleLocationActive = async (resource, item) => {
+    try {
+      await api.patch(`/locations/${resource}/${item.id}/`, { is_active: !item.is_active });
+      setMsg(`${item.name} marked ${!item.is_active ? "Active" : "Inactive"}.`);
+      loadAll();
+    } catch (err) { setMsg(getErrorMsg(err)); }
+  };
+  const deleteLocation = async (resource, item) => {
+    if (!window.confirm(`Delete "${item.name}"?`)) return;
+    try {
+      await api.delete(`/locations/${resource}/${item.id}/`);
+      setMsg(`${item.name} deleted.`);
+      loadAll();
+    } catch (err) { setMsg(getErrorMsg(err)); }
+  };
+  const addDoctorAvail = async (e) => {
+    e.preventDefault();
+    try {
+      await api.post("/hospitals/availability/", newAvail);
+      setNewAvail({ ...newAvail, doctor: "" });
+      setMsg("Doctor availability slot saved.");
+      loadAll();
+    } catch (err) { setMsg(getErrorMsg(err)); }
+  };
+  const deleteDoctorAvail = async (id) => {
+    try { await api.delete(`/hospitals/availability/${id}/`); setMsg("Availability removed."); loadAll(); } catch (err) { setMsg(getErrorMsg(err)); }
+  };
+  const saveBankServiceSlot = async (svc) => {
+    const d = serviceDrafts[svc.id] || {};
+    try {
+      await api.patch(`/banks/services/${svc.id}/`, {
+        slot_duration_minutes: Number(d.slot_duration_minutes ?? svc.slot_duration_minutes ?? 30),
+        max_tokens_per_slot: Number(d.max_tokens_per_slot ?? svc.max_tokens_per_slot ?? 5),
+        is_active: d.is_active ?? svc.is_active,
+      });
+      setMsg(`Updated slot capacity for ${svc.name}.`);
+      loadAll();
+    } catch (err) { setMsg(getErrorMsg(err)); }
   };
 
   return (
     <DashboardLayout title="Super Admin Dashboard">
       {msg && <div className="alert alert-info py-2 small">{msg}</div>}
       <div className="btn-group btn-group-sm mb-4 flex-wrap">
-        {["overview", "bookings", "hospitals", "banks", "locations", "users"].map((t) => (
+        {["overview", "bookings", "hospitals", "banks", "locations", "slots", "users"].map((t) => (
           <button key={t} className={`btn text-capitalize ${tab === t ? "btn-primary" : "btn-outline-secondary"}`} onClick={() => setTab(t)}>
             {t}
           </button>
@@ -260,17 +321,53 @@ export function SuperAdminDashboard() {
 
       {tab === "locations" && (
         <div className="row g-3">
-          <div className="col-md-4">
+          <div className="col-md-3">
             <div className="sq-card p-3">
-              <h6 className="fw-bold">States ({states.length})</h6>
-              <form onSubmit={addState} className="mb-2 d-flex gap-1">
-                <input className="form-control form-control-sm" placeholder="State name" value={newState.name} onChange={(e) => setNewState({ ...newState, name: e.target.value })} required />
+              <h6 className="fw-bold">Countries ({countries.length})</h6>
+              <form onSubmit={addCountry} className="mb-2 d-flex gap-1">
+                <input className="form-control form-control-sm" placeholder="Country name" value={newCountry.name} onChange={(e) => setNewCountry({ ...newCountry, name: e.target.value })} required />
+                <input className="form-control form-control-sm" style={{ maxWidth: 60 }} placeholder="Code" value={newCountry.code} onChange={(e) => setNewCountry({ ...newCountry, code: e.target.value })} />
                 <button className="btn btn-primary btn-sm">Add</button>
               </form>
-              <div className="small" style={{ maxHeight: 220, overflowY: "auto" }}>{states.map((s) => <div key={s.id} className="border-bottom py-1">{s.name}</div>)}</div>
+              <div className="small" style={{ maxHeight: 240, overflowY: "auto" }}>
+                {countries.map((co) => (
+                  <div key={co.id} className="border-bottom py-1 d-flex justify-content-between align-items-center gap-1">
+                    <span className={co.is_active ? "" : "text-muted text-decoration-line-through"}>{co.name}</span>
+                    <span className="text-nowrap">
+                      <button type="button" className="btn btn-link btn-sm p-0 me-2" onClick={() => toggleLocationActive("countries", co)}>{co.is_active ? "Disable" : "Enable"}</button>
+                      <button type="button" className="btn btn-link btn-sm text-danger p-0" onClick={() => deleteLocation("countries", co)}>Del</button>
+                    </span>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
-          <div className="col-md-4">
+          <div className="col-md-3">
+            <div className="sq-card p-3">
+              <h6 className="fw-bold">States ({states.length})</h6>
+              <form onSubmit={addState} className="mb-2">
+                <select className="form-select form-select-sm mb-1" value={newState.country} onChange={(e) => setNewState({ ...newState, country: e.target.value })}>
+                  <option value="">Select Country</option>{countries.map((co) => <option key={co.id} value={co.id}>{co.name}</option>)}
+                </select>
+                <div className="d-flex gap-1">
+                  <input className="form-control form-control-sm" placeholder="State name" value={newState.name} onChange={(e) => setNewState({ ...newState, name: e.target.value })} required />
+                  <button className="btn btn-primary btn-sm">Add</button>
+                </div>
+              </form>
+              <div className="small" style={{ maxHeight: 240, overflowY: "auto" }}>
+                {states.map((s) => (
+                  <div key={s.id} className="border-bottom py-1 d-flex justify-content-between align-items-center gap-1">
+                    <span className={s.is_active ? "" : "text-muted text-decoration-line-through"}>{s.name}</span>
+                    <span className="text-nowrap">
+                      <button type="button" className="btn btn-link btn-sm p-0 me-2" onClick={() => toggleLocationActive("states", s)}>{s.is_active ? "Disable" : "Enable"}</button>
+                      <button type="button" className="btn btn-link btn-sm text-danger p-0" onClick={() => deleteLocation("states", s)}>Del</button>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+          <div className="col-md-3">
             <div className="sq-card p-3">
               <h6 className="fw-bold">Cities ({cities.length})</h6>
               <form onSubmit={addCity} className="mb-2">
@@ -279,10 +376,20 @@ export function SuperAdminDashboard() {
                 </select>
                 <div className="d-flex gap-1"><input className="form-control form-control-sm" placeholder="City name" value={newCity.name} onChange={(e) => setNewCity({ ...newCity, name: e.target.value })} required /><button className="btn btn-primary btn-sm">Add</button></div>
               </form>
-              <div className="small" style={{ maxHeight: 220, overflowY: "auto" }}>{cities.map((c) => <div key={c.id} className="border-bottom py-1">{c.name} ({c.state_name})</div>)}</div>
+              <div className="small" style={{ maxHeight: 240, overflowY: "auto" }}>
+                {cities.map((c) => (
+                  <div key={c.id} className="border-bottom py-1 d-flex justify-content-between align-items-center gap-1">
+                    <span className={c.is_active ? "" : "text-muted text-decoration-line-through"}>{c.name} ({c.state_name})</span>
+                    <span className="text-nowrap">
+                      <button type="button" className="btn btn-link btn-sm p-0 me-2" onClick={() => toggleLocationActive("cities", c)}>{c.is_active ? "Disable" : "Enable"}</button>
+                      <button type="button" className="btn btn-link btn-sm text-danger p-0" onClick={() => deleteLocation("cities", c)}>Del</button>
+                    </span>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
-          <div className="col-md-4">
+          <div className="col-md-3">
             <div className="sq-card p-3">
               <h6 className="fw-bold">Areas ({areas.length})</h6>
               <form onSubmit={addArea} className="mb-2">
@@ -291,7 +398,88 @@ export function SuperAdminDashboard() {
                 </select>
                 <div className="d-flex gap-1"><input className="form-control form-control-sm" placeholder="Area name" value={newArea.name} onChange={(e) => setNewArea({ ...newArea, name: e.target.value })} required /><button className="btn btn-primary btn-sm">Add</button></div>
               </form>
-              <div className="small" style={{ maxHeight: 220, overflowY: "auto" }}>{areas.map((a) => <div key={a.id} className="border-bottom py-1">{a.name} ({a.city_name})</div>)}</div>
+              <div className="small" style={{ maxHeight: 240, overflowY: "auto" }}>
+                {areas.map((a) => (
+                  <div key={a.id} className="border-bottom py-1 d-flex justify-content-between align-items-center gap-1">
+                    <span className={a.is_active ? "" : "text-muted text-decoration-line-through"}>{a.name} ({a.city_name})</span>
+                    <span className="text-nowrap">
+                      <button type="button" className="btn btn-link btn-sm p-0 me-2" onClick={() => toggleLocationActive("areas", a)}>{a.is_active ? "Disable" : "Enable"}</button>
+                      <button type="button" className="btn btn-link btn-sm text-danger p-0" onClick={() => deleteLocation("areas", a)}>Del</button>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === "slots" && (
+        <div className="row g-3">
+          <div className="col-lg-6">
+            <div className="sq-card p-3">
+              <h6 className="fw-bold mb-2">Doctor Availability &amp; Slot Capacity</h6>
+              <form onSubmit={addDoctorAvail} className="row g-2 mb-3">
+                <div className="col-md-6">
+                  <select className="form-select form-select-sm" value={newAvail.doctor} onChange={(e) => setNewAvail({ ...newAvail, doctor: e.target.value })} required>
+                    <option value="">Select Doctor</option>
+                    {doctors.map((d) => <option key={d.id} value={d.id}>{d.name} — {d.department_name}</option>)}
+                  </select>
+                </div>
+                <div className="col-md-3">
+                  <input className="form-control form-control-sm" placeholder="Days" value={newAvail.day_of_week} onChange={(e) => setNewAvail({ ...newAvail, day_of_week: e.target.value })} required />
+                </div>
+                <div className="col-md-3">
+                  <input type="number" min={1} max={100} className="form-control form-control-sm" placeholder="Cap/Slot" value={newAvail.max_tokens_per_slot} onChange={(e) => setNewAvail({ ...newAvail, max_tokens_per_slot: Number(e.target.value) })} required />
+                </div>
+                <div className="col-md-4"><input type="time" className="form-control form-control-sm" value={newAvail.start_time} onChange={(e) => setNewAvail({ ...newAvail, start_time: e.target.value })} required /></div>
+                <div className="col-md-4"><input type="time" className="form-control form-control-sm" value={newAvail.end_time} onChange={(e) => setNewAvail({ ...newAvail, end_time: e.target.value })} required /></div>
+                <div className="col-md-4"><button className="btn btn-primary btn-sm w-100">Add Schedule</button></div>
+              </form>
+              <div className="table-responsive" style={{ maxHeight: 280, overflowY: "auto" }}>
+                <table className="table table-sm small mb-0">
+                  <thead className="table-light"><tr><th>Doctor</th><th>Days</th><th>Hours</th><th>Cap/Slot</th><th /></tr></thead>
+                  <tbody>
+                    {availabilities.map((av) => (
+                      <tr key={av.id}>
+                        <td>{av.doctor_name}</td>
+                        <td>{av.day_of_week}</td>
+                        <td>{av.start_time?.slice(0, 5)}–{av.end_time?.slice(0, 5)}</td>
+                        <td>{av.max_tokens_per_slot ?? 5}</td>
+                        <td><button className="btn btn-link btn-sm text-danger p-0" onClick={() => deleteDoctorAvail(av.id)}>Del</button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+          <div className="col-lg-6">
+            <div className="sq-card p-3">
+              <h6 className="fw-bold mb-2">Bank Service Slot Duration &amp; Capacity</h6>
+              <div className="table-responsive" style={{ maxHeight: 340, overflowY: "auto" }}>
+                <table className="table table-sm small align-middle mb-0">
+                  <thead className="table-light"><tr><th>Service</th><th>Bank</th><th>Slot (m)</th><th>Cap/Slot</th><th /></tr></thead>
+                  <tbody>
+                    {bankServices.map((svc) => {
+                      const d = serviceDrafts[svc.id] || {};
+                      return (
+                        <tr key={svc.id}>
+                          <td>{svc.name}</td>
+                          <td className="text-muted">{svc.bank_name}</td>
+                          <td style={{ width: 80 }}>
+                            <input type="number" min={10} max={120} className="form-control form-control-sm" value={d.slot_duration_minutes ?? svc.slot_duration_minutes ?? 30} onChange={(e) => setServiceDrafts({ ...serviceDrafts, [svc.id]: { ...d, slot_duration_minutes: e.target.value } })} />
+                          </td>
+                          <td style={{ width: 80 }}>
+                            <input type="number" min={1} max={100} className="form-control form-control-sm" value={d.max_tokens_per_slot ?? svc.max_tokens_per_slot ?? 5} onChange={(e) => setServiceDrafts({ ...serviceDrafts, [svc.id]: { ...d, max_tokens_per_slot: e.target.value } })} />
+                          </td>
+                          <td><button className="btn btn-sm btn-primary" onClick={() => saveBankServiceSlot(svc)}>Save</button></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         </div>

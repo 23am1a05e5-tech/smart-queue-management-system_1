@@ -65,6 +65,8 @@ export function BookTokenPage() {
   const [params] = useSearchParams();
   const [category, setCategory] = useState(params.get("category") === "BANK" ? "BANK" : "HOSPITAL");
 
+  const [countries, setCountries] = useState([]);
+  const [country, setCountry] = useState("");
   const [states, setStates] = useState([]);
   const [cities, setCities] = useState([]);
   const [areas, setAreas] = useState([]);
@@ -73,10 +75,13 @@ export function BookTokenPage() {
   const [areaId, setAreaId] = useState("");
 
   const [hospitals, setHospitals] = useState([]);
+  const [loadingHospitals, setLoadingHospitals] = useState(false);
   const [selectedHospital, setSelectedHospital] = useState("");
   const [departments, setDepartments] = useState([]);
+  const [loadingDepts, setLoadingDepts] = useState(false);
   const [selectedDept, setSelectedDept] = useState("");
   const [doctors, setDoctors] = useState([]);
+  const [loadingDoctors, setLoadingDoctors] = useState(false);
   const [selectedDoctor, setSelectedDoctor] = useState("");
 
   const [branches, setBranches] = useState([]);
@@ -88,82 +93,188 @@ export function BookTokenPage() {
 
   const [bookingDate, setBookingDate] = useState(new Date().toISOString().slice(0, 10));
   const [slot, setSlot] = useState(DEFAULT_TIME_SLOTS[1]);
+  const [liveSlots, setLiveSlots] = useState([]);
+  const [loadingSlots, setLoadingSlots] = useState(false);
   const [notes, setNotes] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [receipt, setReceipt] = useState(null);
 
+  const selectedHospitalObj =
+    category === "HOSPITAL" ? hospitals.find((h) => h.id === selectedHospital) : null;
   const selectedDoctorObj =
     category === "HOSPITAL" ? doctors.find((d) => d.id === selectedDoctor) : null;
   const selectedBranchObj =
     category === "BANK" ? branches.find((b) => b.id === selectedBranch) : null;
   const availableSlots =
-    category === "HOSPITAL" && selectedDoctorObj
-      ? buildDoctorSlots(selectedDoctorObj)
-      : category === "BANK" && selectedBranchObj
-        ? buildBranchSlots(selectedBranchObj)
-        : DEFAULT_TIME_SLOTS;
+    liveSlots.length > 0
+      ? liveSlots
+      : (category === "HOSPITAL" && selectedDoctorObj
+          ? buildDoctorSlots(selectedDoctorObj)
+          : category === "BANK" && selectedBranchObj
+            ? buildBranchSlots(selectedBranchObj)
+            : DEFAULT_TIME_SLOTS
+        ).map((label) => ({ label, booked: 0, capacity: null, remaining: null, is_full: false }));
 
   useEffect(() => {
-    if (!availableSlots.includes(slot)) {
-      setSlot(availableSlots[0]);
+    const labels = availableSlots.map((s) => s.label);
+    if (!labels.includes(slot)) {
+      const firstOpen = availableSlots.find((s) => !s.is_full) || availableSlots[0];
+      if (firstOpen) setSlot(firstOpen.label);
     }
   }, [availableSlots, slot]);
 
   useEffect(() => {
-    api.get("/locations/states/").then((r) => setStates(r.data)).catch(() => {});
+    let active = true;
+    api
+      .get("/locations/countries/", { params: { is_active: "true" } })
+      .then((r) => {
+        if (!active) return;
+        const list = Array.isArray(r.data) ? r.data : r.data.results || [];
+        setCountries(list);
+        if (list.length > 0) {
+          setCountry((prev) => prev || list[0].id);
+        }
+      })
+      .catch(() => { if (active) setCountries([]); });
+    return () => { active = false; };
   }, []);
 
   useEffect(() => {
-    if (!stateId) { setCities([]); return; }
-    api.get("/locations/cities/", { params: { state: stateId } }).then((r) => setCities(r.data)).catch(() => setCities([]));
+    let active = true;
+    const params = { is_active: "true" };
+    if (country) params.country = country;
+    api
+      .get("/locations/states/", { params })
+      .then((r) => { if (active) setStates(Array.isArray(r.data) ? r.data : r.data.results || []); })
+      .catch(() => { if (active) setStates([]); });
+    return () => { active = false; };
+  }, [country]);
+
+  useEffect(() => {
+    let active = true;
+    const params = { category, booking_date: bookingDate };
+    if (category === "HOSPITAL") {
+      if (!selectedHospital) { setLiveSlots([]); return () => { active = false; }; }
+      params.hospital = selectedHospital;
+      if (selectedDept) params.department = selectedDept;
+      if (selectedDoctor) params.doctor = selectedDoctor;
+    } else {
+      if (!selectedBranch) { setLiveSlots([]); return () => { active = false; }; }
+      params.bank_branch = selectedBranch;
+      if (selectedBankService) params.bank_service = selectedBankService;
+    }
+    setLoadingSlots(true);
+    api
+      .get("/tokens/available-slots/", { params })
+      .then((r) => { if (active) setLiveSlots(r.data?.slots || []); })
+      .catch(() => { if (active) setLiveSlots([]); })
+      .finally(() => { if (active) setLoadingSlots(false); });
+    return () => { active = false; };
+  }, [category, bookingDate, selectedHospital, selectedDept, selectedDoctor, selectedBranch, selectedBankService]);
+
+  useEffect(() => {
+    let active = true;
+    if (!stateId) { setCities([]); return () => { active = false; }; }
+    api
+      .get("/locations/cities/", { params: { state: stateId, is_active: "true" } })
+      .then((r) => { if (active) setCities(Array.isArray(r.data) ? r.data : r.data.results || []); })
+      .catch(() => { if (active) setCities([]); });
+    return () => { active = false; };
   }, [stateId]);
 
   useEffect(() => {
-    if (!cityId) { setAreas([]); return; }
-    api.get("/locations/areas/", { params: { city: cityId } }).then((r) => setAreas(r.data)).catch(() => setAreas([]));
+    let active = true;
+    if (!cityId) { setAreas([]); return () => { active = false; }; }
+    api
+      .get("/locations/areas/", { params: { city: cityId, is_active: "true" } })
+      .then((r) => { if (active) setAreas(Array.isArray(r.data) ? r.data : r.data.results || []); })
+      .catch(() => { if (active) setAreas([]); });
+    return () => { active = false; };
   }, [cityId]);
 
   useEffect(() => {
-    const q = {};
+    let active = true;
+    const q = { is_active: "true" };
     if (stateId) q.state = stateId;
     if (cityId) q.city = cityId;
     if (areaId) q.area = areaId;
     if (category === "HOSPITAL") {
-      api.get("/hospitals/", { params: q }).then((r) => setHospitals(r.data.results || r.data)).catch(() => setHospitals([]));
+      setLoadingHospitals(true);
+      api
+        .get("/hospitals/", { params: q })
+        .then((r) => { if (active) setHospitals(r.data.results || r.data); })
+        .catch(() => { if (active) setHospitals([]); })
+        .finally(() => { if (active) setLoadingHospitals(false); });
     } else {
       setLoadingBranches(true);
       api
         .get("/banks/branches/", { params: q })
-        .then((r) => setBranches(r.data.results || r.data))
-        .catch(() => setBranches([]))
-        .finally(() => setLoadingBranches(false));
+        .then((r) => { if (active) setBranches(r.data.results || r.data); })
+        .catch(() => { if (active) setBranches([]); })
+        .finally(() => { if (active) setLoadingBranches(false); });
     }
+    return () => { active = false; };
   }, [category, stateId, cityId, areaId]);
 
+  const clearFilters = () => {
+    setCountry("");
+    setStateId("");
+    setCityId("");
+    setAreaId("");
+    setCities([]);
+    setAreas([]);
+    setSelectedHospital("");
+    setSelectedDept("");
+    setSelectedDoctor("");
+    setDepartments([]);
+    setDoctors([]);
+    setSelectedBranch("");
+    setSelectedBankService("");
+    setBankServices([]);
+    setNotes("");
+    setError("");
+  };
+
   useEffect(() => {
+    let active = true;
     setSelectedDept(""); setSelectedDoctor(""); setDoctors([]);
-    if (!selectedHospital) { setDepartments([]); return; }
-    api.get("/hospitals/departments/", { params: { hospital: selectedHospital } }).then((r) => setDepartments(r.data)).catch(() => {});
+    if (!selectedHospital) { setDepartments([]); return () => { active = false; }; }
+    setLoadingDepts(true);
+    api
+      .get("/hospitals/departments/", { params: { hospital: selectedHospital, is_active: "true" } })
+      .then((r) => { if (active) setDepartments(Array.isArray(r.data) ? r.data : r.data.results || []); })
+      .catch(() => { if (active) setDepartments([]); })
+      .finally(() => { if (active) setLoadingDepts(false); });
+    return () => { active = false; };
   }, [selectedHospital]);
 
   useEffect(() => {
+    let active = true;
     setSelectedDoctor("");
-    if (!selectedDept) { setDoctors([]); return; }
-    api.get("/hospitals/doctors/", { params: { department: selectedDept } }).then((r) => setDoctors(r.data)).catch(() => {});
+    if (!selectedDept) { setDoctors([]); return () => { active = false; }; }
+    setLoadingDoctors(true);
+    api
+      .get("/hospitals/doctors/", { params: { department: selectedDept, is_available: "true" } })
+      .then((r) => { if (active) setDoctors(Array.isArray(r.data) ? r.data : r.data.results || []); })
+      .catch(() => { if (active) setDoctors([]); })
+      .finally(() => { if (active) setLoadingDoctors(false); });
+    return () => { active = false; };
   }, [selectedDept]);
 
   useEffect(() => {
+    let active = true;
     setSelectedBankService("");
-    if (!selectedBranch) { setBankServices([]); return; }
+    if (!selectedBranch) { setBankServices([]); return () => { active = false; }; }
     const br = branches.find((b) => b.id === selectedBranch);
-    if (!br) return;
+    if (!br) return () => { active = false; };
     setLoadingBankServices(true);
     api
-      .get("/banks/services/", { params: { bank: br.bank } })
-      .then((r) => setBankServices(r.data.results || r.data))
-      .catch(() => setBankServices([]))
-      .finally(() => setLoadingBankServices(false));
+      .get("/banks/services/", { params: { bank: br.bank, is_active: "true" } })
+      .then((r) => { if (active) setBankServices(r.data.results || r.data); })
+      .catch(() => { if (active) setBankServices([]); })
+      .finally(() => { if (active) setLoadingBankServices(false); });
+    return () => { active = false; };
   }, [selectedBranch, branches]);
 
   const handleBook = async (e) => {
@@ -211,12 +322,31 @@ export function BookTokenPage() {
         {error && <div className="alert alert-danger py-2 small">{error}</div>}
 
         <form onSubmit={handleBook}>
-          <div className="row g-3 mb-3">
-            <div className="col-md-4">
+          <div className="row g-3 mb-3 align-items-end">
+            <div className="col-sm-6 col-lg-2">
+              <label className="form-label small fw-semibold">Country</label>
+              <select
+                className="form-select"
+                value={country}
+                onChange={(e) => {
+                  setCountry(e.target.value);
+                  setStateId("");
+                  setCityId("");
+                  setAreaId("");
+                  setSelectedHospital("");
+                  setSelectedBranch("");
+                }}
+              >
+                <option value="">All Countries</option>
+                {countries.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </div>
+            <div className="col-sm-6 col-lg-2">
               <label className="form-label small fw-semibold">State</label>
               <select
                 className="form-select"
                 value={stateId}
+                disabled={!country && states.length === 0}
                 onChange={(e) => {
                   setStateId(e.target.value);
                   setCityId("");
@@ -229,7 +359,7 @@ export function BookTokenPage() {
                 {states.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
             </div>
-            <div className="col-md-4">
+            <div className="col-sm-6 col-lg-2">
               <label className="form-label small fw-semibold">City</label>
               <select
                 className="form-select"
@@ -246,8 +376,8 @@ export function BookTokenPage() {
                 {cities.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </div>
-            <div className="col-md-4">
-              <label className="form-label small fw-semibold">Area</label>
+            <div className="col-sm-6 col-lg-2">
+              <label className="form-label small fw-semibold">Area / Locality</label>
               <select
                 className="form-select"
                 value={areaId}
@@ -262,28 +392,89 @@ export function BookTokenPage() {
                 {areas.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
               </select>
             </div>
+            <div className="col-sm-6 col-lg-2">
+              <label className="form-label small fw-semibold">Service Category</label>
+              <select
+                className="form-select"
+                value={category}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setCategory(next);
+                  setSelectedHospital("");
+                  setSelectedDept("");
+                  setSelectedDoctor("");
+                  setSelectedBranch("");
+                  setSelectedBankService("");
+                }}
+              >
+                <option value="HOSPITAL">Hospitals</option>
+                <option value="BANK">Banks</option>
+              </select>
+            </div>
+            <div className="col-sm-6 col-lg-2 d-grid">
+              <button type="button" className="btn btn-outline-secondary" onClick={clearFilters}>
+                <i className="bi bi-x-lg me-1" /> Clear
+              </button>
+            </div>
           </div>
+
+          {category === "HOSPITAL" && !loadingHospitals && hospitals.length === 0 && (
+            <div className="alert alert-warning py-2 small">
+              No service centres found for the selected location and category.
+            </div>
+          )}
+          {category === "BANK" && !loadingBranches && branches.length === 0 && (
+            <div className="alert alert-warning py-2 small">
+              No service centres found for the selected location and category.
+            </div>
+          )}
 
           {category === "HOSPITAL" ? (
             <div className="row g-3 mb-3">
               <div className="col-md-4">
-                <label className="form-label small fw-semibold">Select Hospital</label>
-                <select className="form-select" value={selectedHospital} onChange={(e) => setSelectedHospital(e.target.value)} required>
-                  <option value="">Choose Hospital ({hospitals.length})</option>
+                <label className="form-label small fw-semibold">Service Centre (Hospital)</label>
+                <select className="form-select" value={selectedHospital} onChange={(e) => setSelectedHospital(e.target.value)} required disabled={loadingHospitals}>
+                  <option value="">
+                    {loadingHospitals
+                      ? "Loading hospitals..."
+                      : hospitals.length === 0
+                        ? "No service centres found"
+                        : `Choose Hospital (${hospitals.length})`}
+                  </option>
                   {hospitals.map((h) => <option key={h.id} value={h.id}>{h.name} — {h.area_name}, {h.city_name}</option>)}
                 </select>
+                {selectedHospitalObj && (
+                  <div className="text-muted mt-1" style={{ fontSize: "0.72rem" }}>
+                    Hours: {selectedHospitalObj.opening_time?.slice(0, 5)}–{selectedHospitalObj.closing_time?.slice(0, 5)} · {selectedHospitalObj.address}
+                    {selectedHospitalObj.phone ? ` · ${selectedHospitalObj.phone}` : ""}
+                  </div>
+                )}
               </div>
               <div className="col-md-4">
                 <label className="form-label small fw-semibold">Department</label>
-                <select className="form-select" value={selectedDept} disabled={!selectedHospital} onChange={(e) => setSelectedDept(e.target.value)} required>
-                  <option value="">Choose Department</option>
+                <select className="form-select" value={selectedDept} disabled={!selectedHospital || loadingDepts} onChange={(e) => setSelectedDept(e.target.value)} required>
+                  <option value="">
+                    {!selectedHospital
+                      ? "Select hospital first"
+                      : loadingDepts
+                        ? "Loading departments..."
+                        : departments.length === 0
+                          ? "No active departments found"
+                          : `Choose Department (${departments.length})`}
+                  </option>
                   {departments.map((d) => <option key={d.id} value={d.id}>{d.name} (~{d.avg_consultation_minutes}m)</option>)}
                 </select>
               </div>
               <div className="col-md-4">
                 <label className="form-label small fw-semibold">Doctor (optional)</label>
-                <select className="form-select" value={selectedDoctor} disabled={!selectedDept} onChange={(e) => setSelectedDoctor(e.target.value)}>
-                  <option value="">Any Available Doctor</option>
+                <select className="form-select" value={selectedDoctor} disabled={!selectedDept || loadingDoctors} onChange={(e) => setSelectedDoctor(e.target.value)}>
+                  <option value="">
+                    {!selectedDept
+                      ? "Select department first"
+                      : loadingDoctors
+                        ? "Loading doctors..."
+                        : "Any Available Doctor"}
+                  </option>
                   {doctors.map((d) => <option key={d.id} value={d.id}>{d.name} ({d.qualification})</option>)}
                 </select>
               </div>
@@ -340,9 +531,20 @@ export function BookTokenPage() {
               <input type="date" className="form-control" value={bookingDate} min={new Date().toISOString().slice(0, 10)} onChange={(e) => setBookingDate(e.target.value)} required />
             </div>
             <div className="col-md-4">
-              <label className="form-label small fw-semibold">Time Slot</label>
+              <label className="form-label small fw-semibold">
+                Time Slot {loadingSlots && <span className="text-muted fw-normal">(checking...)</span>}
+              </label>
               <select className="form-select" value={slot} onChange={(e) => setSlot(e.target.value)}>
-                {availableSlots.map((t) => <option key={t} value={t}>{t}</option>)}
+                {availableSlots.map((t) => (
+                  <option key={t.label} value={t.label} disabled={t.is_full}>
+                    {t.label}
+                    {t.capacity != null
+                      ? t.is_full
+                        ? " (FULL)"
+                        : ` (${t.remaining} left)`
+                      : ""}
+                  </option>
+                ))}
               </select>
               {selectedDoctorObj?.availabilities?.length > 0 && (
                 <div className="text-muted mt-1" style={{ fontSize: "0.72rem" }}>

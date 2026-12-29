@@ -25,6 +25,20 @@ class IsBankAdminOrSuper(BasePermission):
         )
 
 
+class IsAdminOnly(BasePermission):
+    def has_permission(self, request, view):
+        return bool(
+            request.user
+            and request.user.is_authenticated
+            and request.user.role
+            in (
+                UserRole.SUPER_ADMIN,
+                UserRole.HOSPITAL_ADMIN,
+                UserRole.BANK_ADMIN,
+            )
+        )
+
+
 class IsStaffOrAdmin(BasePermission):
     def has_permission(self, request, view):
         return bool(

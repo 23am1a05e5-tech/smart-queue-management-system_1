@@ -112,3 +112,63 @@ export async function announceToken(token, lang = "en", volume = 1.0) {
     // ignore speech errors
   }
 }
+
+export function unlockAudio() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (AudioCtx) {
+      if (!sharedAudioCtx) sharedAudioCtx = new AudioCtx();
+      if (sharedAudioCtx.state === "suspended") {
+        sharedAudioCtx.resume().catch(() => {});
+      }
+    }
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.getVoices();
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export const SCHEDULE_MESSAGES = {
+  LUNCH_BREAK: {
+    en: "Attention please! It is lunch break time. Our services will resume at 1:30 PM. Thank you for your patience.",
+    te: "దయచేసి గమనించండి! ఇది భోజన విరామ సమయం. మా సేవలు మధ్యాహ్నం 1 గంట 30 నిమిషాలకు తిరిగి ప్రారంభమవుతాయి. మీ ఓపికకు ధన్యవాదాలు.",
+    hi: "कृपया ध्यान दें! यह लंच ब्रेक का समय है। हमारी सेवाएं दोपहर 1:30 बजे फिर से शुरू होंगी। आपके धैर्य के लिए धन्यवाद।",
+  },
+  RESUME: {
+    en: "Lunch break is over. Our services have resumed. Token calling will continue shortly.",
+    te: "భోజన విరామం ముగిసింది. మా సేవలు తిరిగి ప్రారంభమయ్యాయి. టోకెన్ కాల్లింగ్ త్వరలో కొనసాగుతుంది.",
+    hi: "लंच ब्रेक समाप्त हो गया है। हमारी सेवाएं फिर से शुरू हो गई हैं। टोकन कॉलिंग जल्द ही जारी रहेगी।",
+  },
+  SERVICE_CLOSED: {
+    en: "Attention please! Our services are closed for today. Please visit us on the next working day. Thank you.",
+    te: "దయచేసి గమనించండి! ఈరోజుకు మా సేవలు ముగిశాయి. దయచేసి తదుపరి పని దినంలో మమ్మల్ని సంప్రదించండి.",
+    hi: "कृपया ध्यान दें! आज के लिए हमारी सेवाएं बंद हो गई हैं। कृपया अगले कार्य दिवस पर आएं। धन्यवाद।",
+  },
+};
+
+export async function announceSchedule(kind, lang = "en", volume = 1.0) {
+  const entry = SCHEDULE_MESSAGES[kind];
+  if (!entry) return;
+  const text = entry[lang] || entry.en;
+  await playNotificationChime(volume);
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    const voices = window.speechSynthesis.getVoices() || [];
+    const targetLang = lang === "te" ? "te-IN" : lang === "hi" ? "hi-IN" : "en-IN";
+    utter.lang = targetLang;
+    const matched =
+      voices.find((v) => v.lang?.toLowerCase() === targetLang.toLowerCase()) ||
+      voices.find((v) => v.lang?.toLowerCase().startsWith(lang));
+    if (matched) utter.voice = matched;
+    utter.volume = Math.max(0, Math.min(1, Number(volume)));
+    utter.rate = 0.92;
+    utter.pitch = 1.0;
+    window.speechSynthesis.speak(utter);
+  } catch {
+    // ignore speech errors
+  }
+}

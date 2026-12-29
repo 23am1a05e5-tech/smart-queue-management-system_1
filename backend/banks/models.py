@@ -52,6 +52,8 @@ class BankService(models.Model):
     name = models.CharField(max_length=150)
     description = models.TextField(blank=True, default="")
     avg_service_minutes = models.PositiveIntegerField(default=8)
+    slot_duration_minutes = models.PositiveIntegerField(default=30)
+    max_tokens_per_slot = models.PositiveIntegerField(default=5)
     is_active = models.BooleanField(default=True)
 
     class Meta:

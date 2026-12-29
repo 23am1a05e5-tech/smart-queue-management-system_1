@@ -2,8 +2,25 @@ import uuid
 from django.db import models
 
 
+class Country(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    name = models.CharField(max_length=100, unique=True)
+    code = models.CharField(max_length=10, blank=True, default="")
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        db_table = "countries"
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
 class State(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    country = models.ForeignKey(
+        Country, null=True, blank=True, on_delete=models.CASCADE, related_name="states"
+    )
     name = models.CharField(max_length=100, unique=True)
     code = models.CharField(max_length=10, blank=True, default="")
     is_active = models.BooleanField(default=True)

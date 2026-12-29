@@ -7,7 +7,10 @@ class BankServiceSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = BankService
-        fields = ["id", "bank", "bank_name", "name", "description", "avg_service_minutes", "is_active"]
+        fields = [
+            "id", "bank", "bank_name", "name", "description",
+            "avg_service_minutes", "slot_duration_minutes", "max_tokens_per_slot", "is_active",
+        ]
 
 
 class ServiceCounterSerializer(serializers.ModelSerializer):

@@ -1,13 +1,22 @@
 from rest_framework import serializers
-from locations.models import Area, City, State
+from locations.models import Area, City, Country, State
+
+
+class CountrySerializer(serializers.ModelSerializer):
+    states_count = serializers.IntegerField(read_only=True, default=0)
+
+    class Meta:
+        model = Country
+        fields = ["id", "name", "code", "is_active", "states_count"]
 
 
 class StateSerializer(serializers.ModelSerializer):
+    country_name = serializers.CharField(source="country.name", read_only=True, default="")
     cities_count = serializers.IntegerField(read_only=True, default=0)
 
     class Meta:
         model = State
-        fields = ["id", "name", "code", "is_active", "cities_count"]
+        fields = ["id", "country", "country_name", "name", "code", "is_active", "cities_count"]
 
 
 class CitySerializer(serializers.ModelSerializer):

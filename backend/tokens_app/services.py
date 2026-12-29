@@ -109,6 +109,34 @@ def build_call_payload(token: DigitalToken) -> dict:
     }
 
 
+def _compute_avg_service_minutes(queue_key: str, tok: DigitalToken) -> int:
+    """Use actual average duration from completed tokens (min 3 samples), else configured default."""
+    default_min = 10
+    if tok.category == TokenCategory.HOSPITAL and tok.department:
+        default_min = tok.department.avg_consultation_minutes or 10
+    elif tok.category == TokenCategory.BANK and tok.bank_service:
+        default_min = tok.bank_service.avg_service_minutes or 8
+
+    completed = list(
+        DigitalToken.objects.filter(
+            queue_key=queue_key,
+            status=TokenStatus.COMPLETED,
+            serving_started_at__isnull=False,
+            completed_at__isnull=False,
+        )
+        .order_by("-completed_at")
+        .values_list("serving_started_at", "completed_at")[:20]
+    )
+    durations = []
+    for started, finished in completed:
+        mins = (finished - started).total_seconds() / 60.0
+        if 1 <= mins <= 120:
+            durations.append(mins)
+    if len(durations) >= 3:
+        return max(1, round(sum(durations) / len(durations)))
+    return default_min
+
+
 def recalculate_queue(queue_key: str, booking_date):
     """Recalculate queue_position, people_ahead, estimated_wait_minutes, and current_serving_token."""
     serving_tok = (
@@ -131,17 +159,15 @@ def recalculate_queue(queue_key: str, booking_date):
     )
 
     for idx, tok in enumerate(waiting):
-        avg_min = 10
-        if tok.category == TokenCategory.HOSPITAL and tok.department:
-            avg_min = tok.department.avg_consultation_minutes or 10
-        elif tok.category == TokenCategory.BANK and tok.bank_service:
-            avg_min = tok.bank_service.avg_service_minutes or 8
+        avg_min = _compute_avg_service_minutes(queue_key, tok)
+        people_ahead = idx
+        est_wait = people_ahead * avg_min if people_ahead > 0 else (avg_min if serving_tok else 0)
         QueueDetails.objects.update_or_create(
             token=tok,
             defaults={
                 "queue_position": idx + 1,
-                "people_ahead": idx,
-                "estimated_wait_minutes": (idx + (1 if serving_tok else 0)) * avg_min,
+                "people_ahead": people_ahead,
+                "estimated_wait_minutes": est_wait,
                 "current_serving_token": current_serving,
             },
         )
@@ -265,13 +291,25 @@ def _maybe_send_sms(token: DigitalToken, event_type: str, message: str, allow_re
         return None
 
 
+ALLOWED_TRANSITIONS = {
+    TokenStatus.WAITING: {TokenStatus.CALLED, TokenStatus.SERVING, TokenStatus.CANCELLED, TokenStatus.SKIPPED, TokenStatus.NO_SHOW},
+    TokenStatus.CALLED: {TokenStatus.ARRIVED, TokenStatus.SERVING, TokenStatus.NO_SHOW, TokenStatus.SKIPPED, TokenStatus.CANCELLED, TokenStatus.WAITING},
+    TokenStatus.ARRIVED: {TokenStatus.SERVING, TokenStatus.CALLED, TokenStatus.SKIPPED, TokenStatus.CANCELLED},
+    TokenStatus.SERVING: {TokenStatus.COMPLETED, TokenStatus.SKIPPED, TokenStatus.CANCELLED},
+    TokenStatus.NO_SHOW: {TokenStatus.CALLED, TokenStatus.ARRIVED, TokenStatus.WAITING, TokenStatus.CANCELLED},
+    TokenStatus.SKIPPED: {TokenStatus.CALLED, TokenStatus.WAITING, TokenStatus.CANCELLED},
+    TokenStatus.COMPLETED: set(),
+    TokenStatus.CANCELLED: set(),
+}
+
+
 def transition_token(token: DigitalToken, new_status: str, actor, remarks="", auto_detected=False):
     old_status = token.status
     if old_status == new_status:
         return token
-    # Prevent duplicate cancellation or reviving completed/cancelled tokens via auto-timers
-    if new_status == TokenStatus.CANCELLED and old_status in (TokenStatus.CANCELLED, TokenStatus.COMPLETED):
-        return token
+    allowed = ALLOWED_TRANSITIONS.get(old_status)
+    if allowed is not None and new_status not in allowed:
+        raise ValueError(f"Invalid status transition from {old_status} to {new_status}.")
     now = timezone.now()
     token.status = new_status
     update_fields = ["status", "updated_at"]

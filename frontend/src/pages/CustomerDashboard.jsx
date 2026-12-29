@@ -81,7 +81,7 @@ export function CustomerDashboard() {
       </div>
 
       <div className="d-flex justify-content-between align-items-center mb-3">
-        <h5 className="fw-bold mb-0">Live Active Tokens</h5>
+        <h5 className="fw-bold mb-0">MY DIGITAL TOKEN / LIVE QUEUE STATUS</h5>
         <Link to="/book" className="btn btn-primary btn-sm fw-semibold">
           <i className="bi bi-plus-lg me-1" /> Book New Token
         </Link>
@@ -89,51 +89,88 @@ export function CustomerDashboard() {
 
       {active.length === 0 ? (
         <div className="sq-card p-4 text-center text-muted mb-4">
+          {history.length > 0 && ["COMPLETED", "CANCELLED"].includes(history[0].status) ? (
+            <div className="mb-2">
+              <div className="fw-bold text-dark">TOKEN {history[0].token_number}</div>
+              <div className={`small fw-semibold ${history[0].status === "COMPLETED" ? "text-success" : "text-danger"}`}>
+                STATUS: {history[0].status === "COMPLETED" ? "YOUR SERVICE IS COMPLETED." : "YOUR TOKEN HAS BEEN CANCELLED."}
+              </div>
+            </div>
+          ) : null}
           No active tokens right now. <Link to="/book">Book a Hospital or Bank token</Link>.
         </div>
       ) : (
         <div className="row g-3 mb-4">
-          {active.map((t) => (
-            <div className="col-md-6" key={t.id}>
-              <div className="sq-card p-4 h-100">
-                <div className="d-flex justify-content-between align-items-start mb-2">
-                  <div>
-                    <span className="badge bg-primary bg-opacity-10 text-primary me-2">{t.category}</span>
-                    <StatusBadge status={t.status} />
+          {active.map((t) => {
+            const statusTextMap = {
+              WAITING: "WAITING IN QUEUE",
+              CALLED: "YOUR TOKEN HAS BEEN CALLED",
+              ARRIVED: "ARRIVAL CONFIRMED",
+              SERVING: "YOU ARE CURRENTLY BEING SERVED.",
+            };
+            const pos = t.queue_detail?.queue_position;
+            const posLabel =
+              t.status === "SERVING"
+                ? "Serving"
+                : t.status === "CALLED"
+                  ? "Called"
+                  : pos > 0
+                    ? `#${pos}`
+                    : "—";
+            return (
+              <div className="col-md-6" key={t.id}>
+                <div className="sq-card p-4 h-100">
+                  <div className="d-flex justify-content-between align-items-start mb-2">
+                    <div>
+                      <span className="badge bg-primary bg-opacity-10 text-primary me-2">{t.category}</span>
+                      <StatusBadge status={t.status} />
+                    </div>
+                    <div className="fs-2 fw-bold text-primary tabular-nums">{t.token_number}</div>
                   </div>
-                  <div className="fs-2 fw-bold text-primary tabular-nums">{t.token_number}</div>
-                </div>
-                <h6 className="fw-bold mb-1">
-                  {t.category === "HOSPITAL" ? t.hospital_name : `${t.bank_name} — ${t.branch_name}`}
-                </h6>
-                <div className="small text-muted mb-3">
-                  {t.category === "HOSPITAL"
-                    ? `${t.department_name || ""}${t.doctor_name ? ` · ${t.doctor_name}` : ""}`
-                    : `${t.bank_service_name || ""}${t.counter_name ? ` · ${t.counter_name}` : ""}`}
-                </div>
-                <div className="row g-2 text-center bg-light rounded-3 p-2 mb-3">
-                  <div className="col-4">
-                    <div className="fw-bold tabular-nums">{t.queue_detail?.current_serving_token || "—"}</div>
-                    <div className="text-muted" style={{ fontSize: "0.7rem" }}>Serving</div>
+                  <div className={`small fw-bold mb-2 ${t.status === "CALLED" ? "text-primary" : t.status === "SERVING" ? "text-warning" : "text-secondary"}`}>
+                    STATUS: {statusTextMap[t.status] || t.status}
                   </div>
-                  <div className="col-4 border-start border-end">
-                    <div className="fw-bold tabular-nums">{t.queue_detail?.people_ahead ?? 0}</div>
-                    <div className="text-muted" style={{ fontSize: "0.7rem" }}>Ahead</div>
+                  <h6 className="fw-bold mb-1">
+                    {t.category === "HOSPITAL" ? t.hospital_name : `${t.bank_name} — ${t.branch_name}`}
+                  </h6>
+                  <div className="small text-muted mb-1">
+                    {t.category === "HOSPITAL"
+                      ? `${t.department_name || ""}${t.doctor_name ? ` · ${t.doctor_name}` : ""}`
+                      : `${t.bank_service_name || ""}${t.counter_name ? ` · ${t.counter_name}` : ""}`}
                   </div>
-                  <div className="col-4">
-                    <div className="fw-bold tabular-nums text-primary">{t.queue_detail?.estimated_wait_minutes ?? 0}m</div>
-                    <div className="text-muted" style={{ fontSize: "0.7rem" }}>Est. Wait</div>
+                  <div className="small text-muted mb-3">
+                    <i className="bi bi-calendar3 me-1" />{t.booking_date} · <i className="bi bi-clock me-1" />{t.booking_time_slot}
                   </div>
-                </div>
-                <div className="d-flex gap-2">
-                  <button className="btn btn-outline-primary btn-sm flex-grow-1" onClick={() => setReceipt(t)}>
-                    <i className="bi bi-qr-code me-1" /> QR Receipt
-                  </button>
-                  <button className="btn btn-outline-danger btn-sm" onClick={() => cancelToken(t)}>Cancel</button>
+                  <div className="row g-2 text-center bg-light rounded-3 p-2 mb-1">
+                    <div className="col-3">
+                      <div className="fw-bold tabular-nums">{t.queue_detail?.current_serving_token || "—"}</div>
+                      <div className="text-muted" style={{ fontSize: "0.7rem" }}>Serving</div>
+                    </div>
+                    <div className="col-3 border-start">
+                      <div className="fw-bold tabular-nums">{posLabel}</div>
+                      <div className="text-muted" style={{ fontSize: "0.7rem" }}>Position</div>
+                    </div>
+                    <div className="col-3 border-start border-end">
+                      <div className="fw-bold tabular-nums">{t.queue_detail?.people_ahead ?? 0}</div>
+                      <div className="text-muted" style={{ fontSize: "0.7rem" }}>Ahead</div>
+                    </div>
+                    <div className="col-3">
+                      <div className="fw-bold tabular-nums text-primary">{t.queue_detail?.estimated_wait_minutes ?? 0}m</div>
+                      <div className="text-muted" style={{ fontSize: "0.7rem" }}>Est. Wait</div>
+                    </div>
+                  </div>
+                  <div className="text-muted text-end mb-3" style={{ fontSize: "0.68rem" }}>
+                    Estimated waiting time only (not a guaranteed appointment time)
+                  </div>
+                  <div className="d-flex gap-2">
+                    <button className="btn btn-outline-primary btn-sm flex-grow-1" onClick={() => setReceipt(t)}>
+                      <i className="bi bi-qr-code me-1" /> QR Receipt
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 

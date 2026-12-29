@@ -3,9 +3,17 @@ from hospitals.models import Doctor, DoctorAvailability, Hospital, HospitalDepar
 
 
 class DoctorAvailabilitySerializer(serializers.ModelSerializer):
+    doctor_name = serializers.CharField(source="doctor.name", read_only=True)
+    hospital_name = serializers.CharField(source="doctor.hospital.name", read_only=True)
+    department_name = serializers.CharField(source="doctor.department.name", read_only=True)
+
     class Meta:
         model = DoctorAvailability
-        fields = ["id", "doctor", "day_of_week", "start_time", "end_time", "slot_duration_minutes", "max_tokens_per_day"]
+        fields = [
+            "id", "doctor", "doctor_name", "hospital_name", "department_name",
+            "day_of_week", "start_time", "end_time",
+            "slot_duration_minutes", "max_tokens_per_day", "max_tokens_per_slot",
+        ]
 
 
 class DoctorSerializer(serializers.ModelSerializer):
