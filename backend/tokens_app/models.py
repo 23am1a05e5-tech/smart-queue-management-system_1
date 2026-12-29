@@ -134,7 +134,11 @@ class QueueConfig(models.Model):
     sms_enabled = models.BooleanField(default=True)
     lunch_start_time = models.CharField(max_length=5, default="12:30")
     lunch_end_time = models.CharField(max_length=5, default="13:30")
-    closing_time = models.CharField(max_length=5, default="18:00")
+    closing_time = models.CharField(max_length=5, default="21:30")
+    bank_closing_time = models.CharField(max_length=5, default="18:00")
+    last_dinner_announced_date = models.DateField(null=True, blank=True)
+    last_closing_announced_date = models.DateField(null=True, blank=True)
+    last_bank_closing_announced_date = models.DateField(null=True, blank=True)
     tv_announcements_paused = models.BooleanField(default=False)
     updated_at = models.DateTimeField(auto_now=True)
 

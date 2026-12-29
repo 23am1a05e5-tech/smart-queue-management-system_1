@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import api, { getErrorMsg } from "../services/api";
+import api, { WS_URL, getErrorMsg } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import { DashboardLayout } from "../layouts/DashboardLayout";
 import { PublicLayout } from "../layouts/PublicLayout";
@@ -164,13 +164,18 @@ export function BookTokenPage() {
       params.bank_branch = selectedBranch;
       if (selectedBankService) params.bank_service = selectedBankService;
     }
-    setLoadingSlots(true);
-    api
-      .get("/tokens/available-slots/", { params })
-      .then((r) => { if (active) setLiveSlots(r.data?.slots || []); })
-      .catch(() => { if (active) setLiveSlots([]); })
-      .finally(() => { if (active) setLoadingSlots(false); });
-    return () => { active = false; };
+    const fetchSlots = () => {
+      setLoadingSlots(true);
+      api
+        .get("/tokens/available-slots/", { params })
+        .then((r) => { if (active) setLiveSlots(r.data?.slots || []); })
+        .catch(() => { if (active) setLiveSlots([]); })
+        .finally(() => { if (active) setLoadingSlots(false); });
+    };
+    fetchSlots();
+    const ws = new WebSocket(WS_URL);
+    ws.onmessage = () => fetchSlots();
+    return () => { active = false; ws.close(); };
   }, [category, bookingDate, selectedHospital, selectedDept, selectedDoctor, selectedBranch, selectedBankService]);
 
   useEffect(() => {

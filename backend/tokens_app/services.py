@@ -436,7 +436,20 @@ def process_queue_timers():
     Two-stage reliable server-side timer processor:
       1) CALLED past no_show_timeout_seconds -> NO_SHOW (+ SMS + NoShowHistory)
       2) NO_SHOW past no_show_grace_seconds (when auto_cancel_enabled) -> CANCELLED (+ final SMS)
+    Respects separate Hospital (9:30 PM close + 7:30-8:30 PM dinner) and Bank (6:00 PM close) schedules.
     """
+    hosp_sched = get_service_schedule_status(category=TokenCategory.HOSPITAL)
+    bank_sched = get_service_schedule_status(category=TokenCategory.BANK)
+    hosp_paused = hosp_sched["state"] in ("LUNCH_BREAK", "DINNER_BREAK", "SERVICE_CLOSED")
+    bank_paused = bank_sched["state"] in ("LUNCH_BREAK", "SERVICE_CLOSED")
+    if hosp_paused and bank_paused:
+        return {"marked_no_show": [], "auto_cancelled": [], "paused": "BOTH"}
+    active_categories = []
+    if not hosp_paused:
+        active_categories.append(TokenCategory.HOSPITAL)
+    if not bank_paused:
+        active_categories.append(TokenCategory.BANK)
+
     cfg = QueueConfig.get_solo()
     now = timezone.now()
     select_rel = (
@@ -448,6 +461,7 @@ def process_queue_timers():
     no_show_cutoff = now - timezone.timedelta(seconds=cfg.no_show_timeout_seconds)
     expired_calls = list(
         DigitalToken.objects.filter(
+            category__in=active_categories,
             status=TokenStatus.CALLED,
             called_at__isnull=False,
             called_at__lt=no_show_cutoff,
@@ -494,17 +508,24 @@ def _parse_hhmm_minutes(val: str, fallback: int) -> int:
         return fallback
 
 
-def get_service_schedule_status(now_dt=None) -> dict:
+def get_service_schedule_status(now_dt=None, category=None) -> dict:
     """
-    Evaluate real-time service schedule using Asia/Kolkata server time
-    and Admin-configured QueueConfig lunch/closing times.
+    Evaluate real-time service schedule using Asia/Kolkata server time.
+    Maintains separate closing schedules:
+      - HOSPITAL: Lunch 12:30-13:30, Dinner 19:30-20:30, Closing 21:30 (9:30 PM)
+      - BANK:     Lunch 12:30-13:30, Closing 18:00 (6:00 PM)
     """
     from zoneinfo import ZoneInfo
 
     cfg = QueueConfig.get_solo()
+    cat = (category or "").strip().upper()
+    is_bank = cat == TokenCategory.BANK
     ls_min = _parse_hhmm_minutes(cfg.lunch_start_time, 12 * 60 + 30)
     le_min = _parse_hhmm_minutes(cfg.lunch_end_time, 13 * 60 + 30)
-    cl_min = _parse_hhmm_minutes(cfg.closing_time, 18 * 60)
+    ds_min = 19 * 60 + 30  # 7:30 PM IST (Hospital only)
+    de_min = 20 * 60 + 30  # 8:30 PM IST (Hospital only)
+    bank_cl_min = _parse_hhmm_minutes(getattr(cfg, "bank_closing_time", "18:00"), 18 * 60)
+    hosp_cl_min = _parse_hhmm_minutes(cfg.closing_time, 21 * 60 + 30)
 
     ist = ZoneInfo("Asia/Kolkata")
     now_ist = (now_dt or timezone.now()).astimezone(ist)
@@ -518,28 +539,114 @@ def get_service_schedule_status(now_dt=None) -> dict:
         state = "LUNCH_BREAK"
         label = "Lunch Break"
         message = f"Services are paused for Lunch Break ({cfg.lunch_start_time} – {cfg.lunch_end_time} IST). All waiting tokens are preserved and will resume at {cfg.lunch_end_time}."
-    elif minutes >= cl_min:
+    elif is_bank:
+        if minutes >= bank_cl_min:
+            state = "SERVICE_CLOSED"
+            label = "Bank Closed"
+            message = f"Bank working hours have ended for today (closed at {cfg.bank_closing_time} IST). All pending bank tokens remain saved; registration stays open 24/7."
+        else:
+            state = "OPEN"
+            label = "Bank Open"
+            message = "Live bank queue service is active."
+    elif ds_min <= minutes < de_min:
+        state = "DINNER_BREAK"
+        label = "Night Dinner Time"
+        message = "Night Dinner Time is in progress (7:30 PM – 8:30 PM IST). Please wait patiently and follow the queue. All waiting tokens remain safe."
+    elif minutes >= hosp_cl_min:
         state = "SERVICE_CLOSED"
-        label = "Service Closed"
-        message = f"Service Closed for today (closed at {cfg.closing_time} IST). Please book a token for the next working day."
+        label = "Hospital Closed"
+        message = f"Hospital working hours have ended for today (closed at {cfg.closing_time} IST). All pending tokens remain saved; registration stays open 24/7."
     else:
         state = "OPEN"
         label = "Service Open"
         message = "Live queue service is active."
 
     return {
+        "category": cat or "HOSPITAL",
         "state": state,
         "label": label,
         "message": message,
         "lunch_start_time": cfg.lunch_start_time,
         "lunch_end_time": cfg.lunch_end_time,
-        "closing_time": cfg.closing_time,
+        "closing_time": cfg.bank_closing_time if is_bank else cfg.closing_time,
+        "bank_closing_time": cfg.bank_closing_time,
+        "hospital_closing_time": cfg.closing_time,
         "tv_announcements_paused": bool(cfg.tv_announcements_paused),
         "timezone": "Asia/Kolkata",
         "server_time_ist": now_ist.strftime("%Y-%m-%d %H:%M:%S"),
         "display_time_ist": now_ist.strftime("%I:%M:%S %p"),
         "display_date_ist": now_ist.strftime("%d %b %Y"),
     }
+
+
+def maybe_broadcast_scheduled_announcements(now_dt=None):
+    """
+    Trigger once-per-day server-side announcements:
+      - Bank Closing:     6:00 PM IST (BANK_CLOSED)
+      - Hospital Dinner:  7:30 PM IST (DINNER_BREAK)
+      - Hospital Closing: 9:30 PM IST (SERVICE_CLOSED)
+    Persisted in QueueConfig so restarts/reconnects never duplicate them.
+    """
+    from zoneinfo import ZoneInfo
+
+    ist = ZoneInfo("Asia/Kolkata")
+    now_ist = (now_dt or timezone.now()).astimezone(ist)
+    today_ist = now_ist.date()
+    minutes = now_ist.hour * 60 + now_ist.minute
+    cfg = QueueConfig.get_solo()
+    bank_cl_min = _parse_hhmm_minutes(getattr(cfg, "bank_closing_time", "18:00"), 18 * 60)
+    hosp_cl_min = _parse_hhmm_minutes(cfg.closing_time, 21 * 60 + 30)
+    fired = []
+
+    if minutes >= bank_cl_min and cfg.last_bank_closing_announced_date != today_ist:
+        cfg.last_bank_closing_announced_date = today_ist
+        cfg.save(update_fields=["last_bank_closing_announced_date", "updated_at"])
+        sched = get_service_schedule_status(now_ist, category=TokenCategory.BANK)
+        broadcast_queue_update(
+            queue_key="schedule:BANK",
+            event_type="scheduled_announcement",
+            extra={
+                "kind": "BANK_CLOSED",
+                "category": TokenCategory.BANK,
+                "announce_key": f"{today_ist.isoformat()}:BANK_CLOSED",
+                "schedule": sched,
+            },
+        )
+        fired.append("BANK_CLOSED")
+
+    if 19 * 60 + 30 <= minutes < 20 * 60 + 30 and cfg.last_dinner_announced_date != today_ist:
+        cfg.last_dinner_announced_date = today_ist
+        cfg.save(update_fields=["last_dinner_announced_date", "updated_at"])
+        sched = get_service_schedule_status(now_ist, category=TokenCategory.HOSPITAL)
+        broadcast_queue_update(
+            queue_key="schedule:HOSPITAL",
+            event_type="scheduled_announcement",
+            extra={
+                "kind": "DINNER_BREAK",
+                "category": TokenCategory.HOSPITAL,
+                "announce_key": f"{today_ist.isoformat()}:DINNER_BREAK",
+                "schedule": sched,
+            },
+        )
+        fired.append("DINNER_BREAK")
+
+    if minutes >= hosp_cl_min and cfg.last_closing_announced_date != today_ist:
+        cfg.last_closing_announced_date = today_ist
+        cfg.save(update_fields=["last_closing_announced_date", "updated_at"])
+        sched = get_service_schedule_status(now_ist, category=TokenCategory.HOSPITAL)
+        broadcast_queue_update(
+            queue_key="schedule:HOSPITAL",
+            event_type="scheduled_announcement",
+            extra={
+                "kind": "SERVICE_CLOSED",
+                "category": TokenCategory.HOSPITAL,
+                "announce_key": f"{today_ist.isoformat()}:SERVICE_CLOSED",
+                "schedule": sched,
+            },
+        )
+        fired.append("SERVICE_CLOSED")
+
+    return fired
 
 
 def check_auto_no_shows():

@@ -31,11 +31,13 @@ class TokensAppConfig(AppConfig):
                     from tokens_app.services import (
                         broadcast_queue_update,
                         get_service_schedule_status,
+                        maybe_broadcast_scheduled_announcements,
                         process_queue_timers,
                     )
 
                     close_old_connections()
                     process_queue_timers()
+                    maybe_broadcast_scheduled_announcements()
 
                     sched = get_service_schedule_status()
                     if sched["state"] != last_schedule_state:

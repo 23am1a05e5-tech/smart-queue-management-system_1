@@ -122,6 +122,22 @@ export function StaffDashboard() {
     ws.onmessage = (evt) => {
       try {
         const data = JSON.parse(evt.data);
+        if (data.event === "scheduled_announcement" && data.kind) {
+          if (data.schedule) {
+            prevScheduleRef.current = data.schedule.state;
+            setSchedule(data.schedule);
+          }
+          const key = data.announce_key || `${new Date().toISOString().slice(0, 10)}:${data.kind}`;
+          if (!seenEventsRef.current.has(key) && !localStorage.getItem(`sq_ann_${key}`)) {
+            seenEventsRef.current.add(key);
+            try { localStorage.setItem(`sq_ann_${key}`, "1"); } catch {}
+            setMsg(data.schedule?.message || `${data.kind} announcement triggered.`);
+            if (voiceOnRef.current) {
+              announceSchedule(data.kind, voiceLangRef.current);
+            }
+          }
+          return;
+        }
         if (data.event === "schedule_changed" && data.schedule) {
           handleScheduleChange(data.schedule);
         } else if (data.event === "token_called" || data.event === "token_recalled") {
@@ -349,10 +365,28 @@ export function StaffDashboard() {
           </button>
         </div>
       )}
+      {schedule?.state === "DINNER_BREAK" && (
+        <div className="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 small mb-3">
+          <div>
+            <i className="bi bi-moon-stars-fill me-2" />
+            <strong>Night Dinner Time (7:30 PM – 8:30 PM IST):</strong> Dinner Time is in progress. Please wait patiently and follow the queue.
+          </div>
+          <button
+            type="button"
+            className="btn btn-sm btn-warning fw-semibold"
+            onClick={() => {
+              unlockAudio();
+              announceSchedule("DINNER_BREAK", voiceLang);
+            }}
+          >
+            <i className="bi bi-megaphone-fill me-1" /> Announce Dinner
+          </button>
+        </div>
+      )}
       {schedule?.state === "SERVICE_CLOSED" && (
         <div className="alert alert-danger py-2 small mb-3">
           <i className="bi bi-door-closed-fill me-2" />
-          <strong>Service Closed (6:00 PM IST):</strong> {schedule.message}
+          <strong>Hospital Closed (9:30 PM IST):</strong> {schedule.message}
         </div>
       )}
       {msg && <div className="alert alert-info py-2 small">{msg}</div>}

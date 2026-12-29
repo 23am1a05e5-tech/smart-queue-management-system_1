@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import api, { getErrorMsg } from "../services/api";
+import api, { WS_URL, getErrorMsg } from "../services/api";
 import { DashboardLayout } from "../layouts/DashboardLayout";
 import { StatCard, StatusBadge, TokenReceiptModal } from "../components/Common";
 import { BankServicesManager } from "./BankServicesManager";
@@ -130,6 +130,9 @@ export function BankAdminDashboard({ initialView = "dashboard" }) {
 
   useEffect(() => {
     loadAll();
+    const ws = new WebSocket(WS_URL);
+    ws.onmessage = () => loadAll();
+    return () => ws.close();
   }, [loadAll]);
 
   // --- Bank CRUD ---

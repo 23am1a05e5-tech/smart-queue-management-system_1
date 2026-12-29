@@ -58,10 +58,22 @@ export function TVDisplayPage({ defaultCategory = "" }) {
       if (!audioRef.current) return;
       if (nextState === "LUNCH_BREAK") {
         announceSchedule("LUNCH_BREAK", langRef.current, volumeRef.current);
+      } else if (nextState === "DINNER_BREAK") {
+        const key = `${new Date().toISOString().slice(0, 10)}:DINNER_BREAK`;
+        if (!seenEventsRef.current.has(key) && !localStorage.getItem(`sq_ann_${key}`)) {
+          seenEventsRef.current.add(key);
+          try { localStorage.setItem(`sq_ann_${key}`, "1"); } catch {}
+          announceSchedule("DINNER_BREAK", langRef.current, volumeRef.current);
+        }
       } else if (prevState === "LUNCH_BREAK" && nextState === "OPEN") {
         announceSchedule("RESUME", langRef.current, volumeRef.current);
       } else if (prevState === "OPEN" && nextState === "SERVICE_CLOSED") {
-        announceSchedule("SERVICE_CLOSED", langRef.current, volumeRef.current);
+        const key = `${new Date().toISOString().slice(0, 10)}:SERVICE_CLOSED`;
+        if (!seenEventsRef.current.has(key) && !localStorage.getItem(`sq_ann_${key}`)) {
+          seenEventsRef.current.add(key);
+          try { localStorage.setItem(`sq_ann_${key}`, "1"); } catch {}
+          announceSchedule("SERVICE_CLOSED", langRef.current, volumeRef.current);
+        }
       }
     }
   }, []);
@@ -143,6 +155,23 @@ export function TVDisplayPage({ defaultCategory = "" }) {
       ws.onmessage = (evt) => {
         try {
           const data = JSON.parse(evt.data);
+          if (data.event === "scheduled_announcement" && data.kind) {
+            if (category && data.category && data.category !== category) return;
+            if (data.schedule) {
+              setFeed((prev) => ({ ...prev, schedule: data.schedule }));
+              prevScheduleStateRef.current = data.schedule.state;
+              scheduleStateRef.current = data.schedule.state;
+            }
+            const key = data.announce_key || `${new Date().toISOString().slice(0, 10)}:${data.kind}`;
+            if (!seenEventsRef.current.has(key) && !localStorage.getItem(`sq_ann_${key}`)) {
+              seenEventsRef.current.add(key);
+              try { localStorage.setItem(`sq_ann_${key}`, "1"); } catch {}
+              if (audioRef.current) {
+                announceSchedule(data.kind, langRef.current, volumeRef.current);
+              }
+            }
+            return;
+          }
           if (data.event === "schedule_changed" && data.schedule) {
             setFeed((prev) => ({ ...prev, schedule: data.schedule }));
             handleScheduleTransition(data.schedule);

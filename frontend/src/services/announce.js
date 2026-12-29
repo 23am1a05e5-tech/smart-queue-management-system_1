@@ -179,10 +179,20 @@ export const SCHEDULE_MESSAGES = {
     te: "భోజన విరామం ముగిసింది. మా సేవలు తిరిగి ప్రారంభమయ్యాయి. టోకెన్ కాల్లింగ్ త్వరలో కొనసాగుతుంది.",
     hi: "लंच ब्रेक समाप्त हो गया है। हमारी सेवाएं फिर से शुरू हो गई हैं। टोकन कॉलिंग जल्द ही जारी रहेगी।",
   },
+  DINNER_BREAK: {
+    en: "Attention Please! Attention Please! Dear Patients and Staff, Night Dinner Time has started. Dinner time is from 7:30 PM to 8:30 PM. Please wait patiently and follow the queue. Thank you.",
+    te: "దయచేసి గమనించండి! ప్రియమైన రోగులు మరియు సిబ్బంది, రాత్రి భోజన సమయం ప్రారంభమైంది. భోజన సమయం రాత్రి 7:30 నుండి 8:30 వరకు. దయచేసి ఓపికగా వేచి ఉండండి.",
+    hi: "कृपया ध्यान दें! रात्रि भोजन का समय शुरू हो गया है। समय शाम 7:30 से रात 8:30 बजे तक है। कृपया धैर्यपूर्वक प्रतीक्षा करें। धन्यवाद।",
+  },
+  BANK_CLOSED: {
+    en: "Attention Please! Attention Please! Dear Customers and Staff, our bank working hours have now ended for today. The bank is closing at 6:00 PM. Thank you for your patience. Please visit us during the next working session.",
+    te: "దయచేసి గమనించండి! ఈరోజుకు మా బ్యాంక్ పని వేళలు ముగిశాయి. బ్యాంక్ సాయంత్రం 6:00 గంటలకు మూసివేయబడుతోంది. మీ ఓపికకు ధన్యవాదాలు.",
+    hi: "कृपया ध्यान दें! आज के लिए हमारे बैंक के कार्य घंटे समाप्त हो गए हैं। बैंक शाम 6:00 बजे बंद हो रहा है। आपके धैर्य के लिए धन्यवाद।",
+  },
   SERVICE_CLOSED: {
-    en: "Attention please! Our services are closed for today. Please visit us on the next working day. Thank you.",
-    te: "దయచేసి గమనించండి! ఈరోజుకు మా సేవలు ముగిశాయి. దయచేసి తదుపరి పని దినంలో మమ్మల్ని సంప్రదించండి.",
-    hi: "कृपया ध्यान दें! आज के लिए हमारी सेवाएं बंद हो गई हैं। कृपया अगले कार्य दिवस पर आएं। धन्यवाद।",
+    en: "Attention Please! Attention Please! Dear Patients and Staff, our hospital working hours have now ended for today. The hospital is closing. Thank you for your patience. We will be happy to serve you during our next working session. Have a good night.",
+    te: "దయచేసి గమనించండి! ఈరోజుకు మా ఆసుపత్రి పని వేళలు ముగిశాయి. ఆసుపత్రి మూసివేయబడుతోంది. మీ ఓపికకు ధన్యవాదాలు. తదుపరి పని వేళల్లో మిమ్మల్ని మళ్ళీ సేవించడానికి మేము సిద్ధంగా ఉంటాము. శుభ రాత్రి.",
+    hi: "कृपया ध्यान दें! आज के लिए हमारे अस्पताल के कार्य घंटे समाप्त हो गए हैं। अस्पताल बंद हो रहा है। आपके धैर्य के लिए धन्यवाद। अगले कार्य सत्र में आपकी सेवा करने में हमें खुशी होगी। शुभ रात्रि।",
   },
 };
 

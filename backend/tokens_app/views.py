@@ -42,7 +42,15 @@ def _fmt_12h(total_minutes):
     return f"{h12:02d}:{m:02d} {suffix}"
 
 
-def _build_range_slots(start_time, end_time, step_minutes):
+def _parse_hhmm_min(val, fallback):
+    try:
+        h, m = str(val or "").split(":")[:2]
+        return int(h) * 60 + int(m)
+    except Exception:
+        return fallback
+
+
+def _build_range_slots(start_time, end_time, step_minutes, skip_ranges=None):
     if not start_time or not end_time:
         return list(DEFAULT_SLOTS)
     start_m = start_time.hour * 60 + start_time.minute
@@ -51,9 +59,37 @@ def _build_range_slots(start_time, end_time, step_minutes):
     out = []
     cur = start_m
     while cur + step <= end_m:
-        out.append(f"{_fmt_12h(cur)} - {_fmt_12h(cur + step)}")
+        slot_end = cur + step
+        if skip_ranges and any(cur < br_end and slot_end > br_start for br_start, br_end in skip_ranges):
+            cur += step
+            continue
+        out.append(f"{_fmt_12h(cur)} - {_fmt_12h(slot_end)}")
         cur += step
-    return out or list(DEFAULT_SLOTS)
+    return out
+
+
+def _hospital_break_ranges():
+    cfg = QueueConfig.get_solo()
+    ls = _parse_hhmm_min(cfg.lunch_start_time, 12 * 60 + 30)
+    le = _parse_hhmm_min(cfg.lunch_end_time, 13 * 60 + 30)
+    return [(ls, le), (19 * 60 + 30, 20 * 60 + 30)]
+
+
+def _build_hospital_session_slots(step_minutes=30):
+    """Generate 30-min hospital slots across morning (8:00-12:30), afternoon (13:30-19:30), evening (20:30-21:30)."""
+    cfg = QueueConfig.get_solo()
+    ls = _parse_hhmm_min(cfg.lunch_start_time, 12 * 60 + 30)
+    le = _parse_hhmm_min(cfg.lunch_end_time, 13 * 60 + 30)
+    cl = _parse_hhmm_min(cfg.closing_time, 21 * 60 + 30)
+    step = max(15, int(step_minutes or 30))
+    sessions = [(8 * 60, ls), (le, 19 * 60 + 30), (20 * 60 + 30, cl)]
+    out = []
+    for s_start, s_end in sessions:
+        cur = s_start
+        while cur + step <= s_end:
+            out.append(f"{_fmt_12h(cur)} - {_fmt_12h(cur + step)}")
+            cur += step
+    return list(dict.fromkeys(out)) or list(DEFAULT_SLOTS)
 
 
 def _get_slot_capacity(category, doctor=None, bank_service=None):
@@ -129,14 +165,15 @@ class DigitalTokenViewSet(viewsets.ReadOnlyModelViewSet):
                 avails = list(DoctorAvailability.objects.filter(doctor_id=doctor_id))
                 if avails:
                     built = []
+                    breaks = _hospital_break_ranges()
                     for av in avails:
-                        built.extend(_build_range_slots(av.start_time, av.end_time, av.slot_duration_minutes))
-                    slot_labels = list(dict.fromkeys(built))
+                        built.extend(_build_range_slots(av.start_time, av.end_time, av.slot_duration_minutes, skip_ranges=breaks))
+                    slot_labels = list(dict.fromkeys(built)) or _build_hospital_session_slots(30)
                     capacity = avails[0].max_tokens_per_slot or 5
+                else:
+                    slot_labels = _build_hospital_session_slots(30)
             elif hospital_id:
-                hosp = Hospital.objects.filter(id=hospital_id).first()
-                if hosp:
-                    slot_labels = _build_range_slots(hosp.opening_time, hosp.closing_time, 30)
+                slot_labels = _build_hospital_session_slots(30)
         elif category == TokenCategory.BANK:
             branch_id = request.query_params.get("bank_branch")
             service_id = request.query_params.get("bank_service")
@@ -311,9 +348,15 @@ class DigitalTokenViewSet(viewsets.ReadOnlyModelViewSet):
 
     @action(detail=False, methods=["post"], url_path="call-next", permission_classes=[IsAdminOnly])
     def call_next(self, request):
+        category = (request.data.get("category") or "").strip().upper()
+        sched = get_service_schedule_status(category=category or None)
+        if sched["state"] in ("LUNCH_BREAK", "DINNER_BREAK", "SERVICE_CLOSED"):
+            return Response(
+                {"detail": f"Queue calling is paused during {sched['label']}. All waiting tokens remain safe."},
+                status=400,
+            )
         today = timezone.localdate()
         qs = self.get_queryset().filter(booking_date=today, status=TokenStatus.WAITING)
-        category = (request.data.get("category") or "").strip().upper()
         if category in (TokenCategory.HOSPITAL, TokenCategory.BANK):
             qs = qs.filter(category=category)
         if request.data.get("hospital"):
@@ -437,7 +480,7 @@ class DigitalTokenViewSet(viewsets.ReadOnlyModelViewSet):
         return Response(
             {
                 "server_time": timezone.now().isoformat(),
-                "schedule": get_service_schedule_status(),
+                "schedule": get_service_schedule_status(category=category or None),
                 "current": _serialize_tv(current_tok) if current_tok else None,
                 "next_token": _serialize_tv(waiting_next[0]) if waiting_next else None,
                 "now_calling": [_serialize_tv(t) for t in called_now],
@@ -456,7 +499,7 @@ class DigitalTokenViewSet(viewsets.ReadOnlyModelViewSet):
     @action(detail=False, methods=["get"], url_path="schedule-status", permission_classes=[AllowAny])
     def schedule_status(self, request):
         """Return live Asia/Kolkata service schedule status (OPEN / LUNCH_BREAK / SERVICE_CLOSED)."""
-        return Response(get_service_schedule_status())
+        return Response(get_service_schedule_status(category=request.query_params.get("category")))
 
     @action(detail=True, methods=["post"], url_path="confirm-arrival", permission_classes=[IsStaffOrAdmin])
     def confirm_arrival(self, request, pk=None):

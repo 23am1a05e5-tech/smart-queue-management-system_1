@@ -42,7 +42,7 @@ export function SuperAdminDashboard() {
     sms_enabled: true,
     lunch_start_time: "12:30",
     lunch_end_time: "13:30",
-    closing_time: "18:00",
+    closing_time: "21:30",
   });
 
   const loadAll = useCallback(async () => {
