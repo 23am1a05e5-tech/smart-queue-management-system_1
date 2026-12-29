@@ -11,11 +11,13 @@ SECRET_KEY = os.getenv(
     "dev-secret-key-smart-queue-hospitals-banks-change-in-production",
 )
 DEBUG = os.getenv("DJANGO_DEBUG", "True").lower() in ("true", "1", "yes")
+
 ALLOWED_HOSTS = [
     h.strip()
     for h in os.getenv("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,0.0.0.0").split(",")
     if h.strip()
 ]
+
 
 INSTALLED_APPS = [
     "daphne",
