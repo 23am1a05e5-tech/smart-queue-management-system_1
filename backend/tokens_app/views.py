@@ -366,11 +366,17 @@ class DigitalTokenViewSet(viewsets.ReadOnlyModelViewSet):
 
     @action(detail=True, methods=["post"], url_path="recall", permission_classes=[IsStaffOrAdmin])
     def recall(self, request, pk=None):
-        """Repeat voice announcement & TV alert for an already-called or serving token."""
+        """Announce / repeat voice announcement & TV alert (Hospital staff: HOSPITAL only; Bank staff: BANK only)."""
         token = self.get_object()
+        if request.user.role == UserRole.STAFF and hasattr(request.user, "staff_profile"):
+            staff_type = request.user.staff_profile.staff_type
+            if staff_type == "HOSPITAL" and token.category != TokenCategory.HOSPITAL:
+                return Response({"detail": "Hospital staff can only announce hospital tokens."}, status=403)
+            if staff_type == "BANK" and token.category != TokenCategory.BANK:
+                return Response({"detail": "Bank staff can only announce bank tokens."}, status=403)
         if token.status in (TokenStatus.COMPLETED, TokenStatus.CANCELLED):
             return Response(
-                {"detail": f"Cannot recall a token that is already {token.status}."},
+                {"detail": f"Cannot announce a token that is already {token.status}."},
                 status=400,
             )
         recall_token(token, request.user)

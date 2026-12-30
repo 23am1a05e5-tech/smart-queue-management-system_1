@@ -9,6 +9,7 @@ import { StatCard, StatusBadge } from "../components/Common";
 export function StaffDashboard() {
   const { user } = useAuth();
   const isAdmin = ["SUPER_ADMIN", "HOSPITAL_ADMIN", "BANK_ADMIN"].includes(user?.role);
+  const staffType = user?.role === "STAFF" ? (user?.assignment?.staff_type || null) : null;
   const [tokens, setTokens] = useState([]);
   const [tvPaused, setTvPaused] = useState(false);
   const [volume, setVolume] = useState(1.0);
@@ -141,6 +142,7 @@ export function StaffDashboard() {
         if (data.event === "schedule_changed" && data.schedule) {
           handleScheduleChange(data.schedule);
         } else if (data.event === "token_called" || data.event === "token_recalled") {
+          if (staffType && data.category && data.category !== staffType) return;
           const eid = data.event_id || `${data.token_id}:${data.event}:${data.token_number}`;
           if (!seenEventsRef.current.has(eid)) {
             seenEventsRef.current.add(eid);
@@ -150,6 +152,7 @@ export function StaffDashboard() {
             }
           }
         } else if (data.event === "token_serving" || data.event === "token_completed") {
+          if (staffType && data.category && data.category !== staffType) return;
           const kind = data.event === "token_serving" ? "SERVING" : "COMPLETED";
           const eid = data.event_id || `${data.token_id}:${data.event}:${data.token_number}`;
           if (!seenEventsRef.current.has(eid)) {
@@ -188,12 +191,13 @@ export function StaffDashboard() {
   const scopedTokens = useMemo(
     () =>
       tokens.filter((t) => {
+        if (staffType && t.category !== staffType) return false;
         if (categoryFilter !== "ALL" && t.category !== categoryFilter) return false;
         if (centreFilter.startsWith("H:") && t.hospital !== centreFilter.slice(2)) return false;
         if (centreFilter.startsWith("B:") && t.bank_branch !== centreFilter.slice(2)) return false;
         return true;
       }),
-    [tokens, categoryFilter, centreFilter]
+    [tokens, staffType, categoryFilter, centreFilter]
   );
 
   const callNext = async () => {
@@ -710,8 +714,8 @@ export function StaffDashboard() {
                       )}
                     </td>
                     <td className="text-nowrap">
-                      <button className="btn btn-sm btn-outline-info me-1" onClick={() => recallToken(t)} title="Repeat voice announcement on TV">
-                        Replay Announcement
+                      <button className="btn btn-sm btn-primary me-1" onClick={() => recallToken(t)} title="Announce token number and counter/room on Live TV">
+                        <i className="bi bi-megaphone-fill me-1" />Announce Token
                       </button>
                       {isAdmin && (
                         <>
