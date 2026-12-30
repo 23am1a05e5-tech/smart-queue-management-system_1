@@ -4,7 +4,7 @@ from django.utils import timezone
 from accounts.models import AdminProfile, CustomerProfile, StaffProfile, User, UserRole
 from banks.models import Bank, BankBranch, BankService, BankType, ServiceCounter
 from hospitals.models import Doctor, DoctorAvailability, Hospital, HospitalDepartment, HospitalType
-from locations.models import Area, City, State
+from locations.models import Area, City, Country, State
 from tokens_app.models import DigitalToken, TokenCategory, TokenStatus
 from tokens_app.services import book_digital_token, transition_token
 
@@ -62,17 +62,47 @@ class Command(BaseCommand):
     help = "Seed Indian locations, Hospitals, Banks, 5 role accounts, and sample tokens."
 
     def handle(self, *args, **options):
+        india, _ = Country.objects.get_or_create(
+            name="India", defaults={"code": "IN", "is_active": True}
+        )
+        if not india.is_active:
+            india.is_active = True
+            india.save(update_fields=["is_active"])
+        State.objects.filter(country__isnull=True).update(country=india)
+
         states = {}
         cities = {}
         areas = {}
         for (st_name, st_code), city_map in LOCATION_DATA.items():
-            st, _ = State.objects.get_or_create(name=st_name, defaults={"code": st_code})
+            st, _ = State.objects.get_or_create(
+                name=st_name,
+                defaults={"country": india, "code": st_code, "is_active": True},
+            )
+            st_updates = []
+            if st.country_id != india.id:
+                st.country = india
+                st_updates.append("country")
+            if not st.is_active:
+                st.is_active = True
+                st_updates.append("is_active")
+            if st_updates:
+                st.save(update_fields=st_updates)
             states[st_name] = st
             for city_name, area_list in city_map.items():
-                ci, _ = City.objects.get_or_create(state=st, name=city_name)
+                ci, _ = City.objects.get_or_create(
+                    state=st, name=city_name, defaults={"is_active": True}
+                )
+                if not ci.is_active:
+                    ci.is_active = True
+                    ci.save(update_fields=["is_active"])
                 cities[(st_name, city_name)] = ci
                 for ar_name in area_list:
-                    ar, _ = Area.objects.get_or_create(city=ci, name=ar_name)
+                    ar, _ = Area.objects.get_or_create(
+                        city=ci, name=ar_name, defaults={"is_active": True}
+                    )
+                    if not ar.is_active:
+                        ar.is_active = True
+                        ar.save(update_fields=["is_active"])
                     areas[(st_name, city_name, ar_name)] = ar
 
         # Hospitals

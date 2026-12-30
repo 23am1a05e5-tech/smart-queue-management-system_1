@@ -6,10 +6,12 @@
   --sq-border: #e2e8f0;
 }
 
-body {
+html, body {
   font-family: "Inter", system-ui, -apple-system, sans-serif;
   background-color: var(--sq-bg);
   color: #0f172a;
+  overflow-x: hidden;
+  max-width: 100%;
 }
 
 .sq-hero {
@@ -94,6 +96,23 @@ body {
   }
   .sq-main {
     margin-left: 0;
+  }
+  .table-responsive {
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+@media (max-width: 575.98px) {
+  .sq-main > main {
+    padding: 1rem !important;
+  }
+  .sq-main > header {
+    padding: 0.75rem 1rem !important;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .btn-group {
+    flex-wrap: wrap;
   }
 }
 

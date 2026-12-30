@@ -25,11 +25,15 @@ export default function App() {
       <Routes>
         <Route path="/" element={<HomePage />} />
         <Route path="/login" element={<CustomerLoginPage />} />
+        <Route path="/user/login" element={<Navigate to="/login" replace />} />
         <Route path="/admin/login" element={<AdminLoginPage />} />
         <Route path="/staff/login" element={<StaffLoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/book" element={<BookTokenPage />} />
+        <Route path="/hospital" element={<Navigate to="/book?category=HOSPITAL" replace />} />
+        <Route path="/bank" element={<Navigate to="/book?category=BANK" replace />} />
+        <Route path="/tv" element={<Navigate to="/tv-display" replace />} />
         <Route path="/tv-display" element={<TVDisplayPage />} />
         <Route path="/tv-display/hospitals" element={<TVDisplayPage defaultCategory="HOSPITAL" />} />
         <Route path="/tv-display/banks" element={<TVDisplayPage defaultCategory="BANK" />} />
