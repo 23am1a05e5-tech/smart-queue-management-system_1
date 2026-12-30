@@ -104,7 +104,7 @@ if DATABASE_URL:
         "default": dj_database_url.parse(
             DATABASE_URL,
             conn_max_age=600,
-            ssl_require=not DEBUG,
+            ssl_require=not DEBUG and "localhost" not in DATABASE_URL and "127.0.0.1" not in DATABASE_URL,
         )
     }
 elif DB_ENGINE in ("postgres", "postgresql"):
@@ -132,6 +132,14 @@ elif DB_ENGINE == "mysql":
         }
     }
 else:
+    if os.getenv("RENDER") or os.getenv("RENDER_EXTERNAL_HOSTNAME"):
+        import sys
+        print(
+            "[SmartQueue WARNING] RENDER detected without DATABASE_URL! "
+            "Falling back to ephemeral SQLite — data will be LOST on restart/redeploy. "
+            "Link a Render PostgreSQL database via DATABASE_URL in Render -> Environment.",
+            file=sys.stderr,
+        )
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.sqlite3",
