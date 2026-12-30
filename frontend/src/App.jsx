@@ -41,6 +41,8 @@ export default function App() {
 
         <Route path="/customer/dashboard" element={<Protected roles={["CUSTOMER"]}><CustomerDashboard /></Protected>} />
         <Route path="/staff/dashboard" element={<Protected roles={["STAFF", "HOSPITAL_ADMIN", "BANK_ADMIN", "SUPER_ADMIN"]}><StaffDashboard /></Protected>} />
+        <Route path="/staff/hospital" element={<Protected roles={["STAFF", "HOSPITAL_ADMIN", "SUPER_ADMIN"]}><StaffDashboard defaultCategory="HOSPITAL" /></Protected>} />
+        <Route path="/staff/bank" element={<Protected roles={["STAFF", "BANK_ADMIN", "SUPER_ADMIN"]}><StaffDashboard defaultCategory="BANK" /></Protected>} />
         <Route path="/hospital-admin/dashboard" element={<Protected roles={["HOSPITAL_ADMIN", "SUPER_ADMIN"]}><HospitalAdminDashboard initialView="dashboard" /></Protected>} />
         <Route path="/hospital-admin/hospitals" element={<Protected roles={["HOSPITAL_ADMIN", "SUPER_ADMIN"]}><HospitalAdminDashboard initialView="hospitals" /></Protected>} />
         <Route path="/hospital-admin/departments" element={<Protected roles={["HOSPITAL_ADMIN", "SUPER_ADMIN"]}><HospitalAdminDashboard initialView="departments" /></Protected>} />

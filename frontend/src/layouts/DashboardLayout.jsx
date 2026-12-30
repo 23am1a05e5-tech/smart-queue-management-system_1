@@ -11,8 +11,12 @@ const MENUS = {
     { to: "/tv-display", label: "Live Queue TV", icon: "bi-tv" },
   ],
   STAFF: [
-    { to: "/staff/dashboard", label: "Queue Console & QR", icon: "bi-qr-code-scan" },
-    { to: "/tv-display", label: "Live TV Display", icon: "bi-tv" },
+    { section: "Hospital Staff" },
+    { to: "/staff/hospital", label: "Hospital Queue Console & QR", icon: "bi-hospital" },
+    { to: "/tv-display/hospitals", label: "Hospital Live TV Display", icon: "bi-tv" },
+    { section: "Bank Staff" },
+    { to: "/staff/bank", label: "Bank Queue Console & QR", icon: "bi-bank" },
+    { to: "/tv-display/banks", label: "Bank Live TV Display", icon: "bi-tv" },
   ],
   HOSPITAL_ADMIN: [
     { to: "/hospital-admin/dashboard", label: "Hospital Admin", icon: "bi-hospital" },

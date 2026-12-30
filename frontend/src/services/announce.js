@@ -46,7 +46,8 @@ export function buildAnnouncementText(token, lang = "en") {
   }
 
   if (isHospital) {
-    return `Attention please! Hospital token number ${num}. Please proceed to ${deptOrService} Department. ${doctor}`.trim();
+    const roomInfo = token.room_number ? `, Room ${token.room_number}` : "";
+    return `Attention please! Hospital token number ${num}. Please proceed to ${deptOrService} Department${roomInfo}. ${doctor}`.trim();
   }
   return `Attention please! Bank token number ${num}. Please proceed to ${counter} for ${deptOrService}.`;
 }

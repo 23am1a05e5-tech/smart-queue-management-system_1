@@ -6,15 +6,16 @@ import { useAuth } from "../context/AuthContext";
 import { DashboardLayout } from "../layouts/DashboardLayout";
 import { StatCard, StatusBadge } from "../components/Common";
 
-export function StaffDashboard() {
+export function StaffDashboard({ defaultCategory = null }) {
   const { user } = useAuth();
   const isAdmin = ["SUPER_ADMIN", "HOSPITAL_ADMIN", "BANK_ADMIN"].includes(user?.role);
   const staffType = user?.role === "STAFF" ? (user?.assignment?.staff_type || null) : null;
+  const lockedCategory = defaultCategory || staffType;
   const [tokens, setTokens] = useState([]);
   const [tvPaused, setTvPaused] = useState(false);
   const [volume, setVolume] = useState(1.0);
   const [nowMs, setNowMs] = useState(Date.now());
-  const [categoryFilter, setCategoryFilter] = useState("ALL");
+  const [categoryFilter, setCategoryFilter] = useState(defaultCategory || "ALL");
   const [centreFilter, setCentreFilter] = useState("");
   const [qrInput, setQrInput] = useState("");
   const [qrResult, setQrResult] = useState(null);
@@ -188,16 +189,22 @@ export function StaffDashboard() {
     return Array.from(map.values()).sort((a, b) => a.label.localeCompare(b.label));
   }, [tokens, categoryFilter]);
 
+  useEffect(() => {
+    setCategoryFilter(defaultCategory || "ALL");
+    setCentreFilter("");
+    setQrResult(null);
+  }, [defaultCategory]);
+
   const scopedTokens = useMemo(
     () =>
       tokens.filter((t) => {
-        if (staffType && t.category !== staffType) return false;
+        if (lockedCategory && t.category !== lockedCategory) return false;
         if (categoryFilter !== "ALL" && t.category !== categoryFilter) return false;
         if (centreFilter.startsWith("H:") && t.hospital !== centreFilter.slice(2)) return false;
         if (centreFilter.startsWith("B:") && t.bank_branch !== centreFilter.slice(2)) return false;
         return true;
       }),
-    [tokens, staffType, categoryFilter, centreFilter]
+    [tokens, lockedCategory, categoryFilter, centreFilter]
   );
 
   const callNext = async () => {
@@ -269,7 +276,8 @@ export function StaffDashboard() {
     setQrResult(null);
     try {
       const payload = { qr_data: query };
-      if (categoryFilter !== "ALL") payload.category = categoryFilter;
+      if (lockedCategory) payload.category = lockedCategory;
+      else if (categoryFilter !== "ALL") payload.category = categoryFilter;
       // Only send hospital/branch context when verifying by display number (not exact unique QR ref)
       if (!query.toUpperCase().startsWith("SQ-")) {
         if (centreFilter.startsWith("H:")) payload.hospital = centreFilter.slice(2);
@@ -342,7 +350,15 @@ export function StaffDashboard() {
   };
 
   return (
-    <DashboardLayout title="Staff Queue Console & QR Scanner">
+    <DashboardLayout
+      title={
+        lockedCategory === "HOSPITAL"
+          ? "Hospital Queue Console & QR"
+          : lockedCategory === "BANK"
+            ? "Bank Queue Console & QR"
+            : "Staff Queue Console & QR Scanner"
+      }
+    >
       {user?.assignment && (
         <div className="alert alert-primary py-2 small mb-3">
           <strong>Assigned:</strong>{" "}
