@@ -9,6 +9,7 @@ import { StaffDashboard } from "./pages/StaffDashboard";
 import { HospitalAdminDashboard } from "./pages/HospitalAdminDashboard";
 import { BankAdminDashboard } from "./pages/BankAdminDashboard";
 import { SuperAdminDashboard } from "./pages/SuperAdminDashboard";
+import { LocationManagementPage } from "./pages/LocationManagementPage";
 import { TVDisplayPage } from "./pages/TVDisplayPage";
 
 function Protected({ roles, children }) {
@@ -52,6 +53,8 @@ export default function App() {
         <Route path="/bank-admin/services" element={<Protected roles={["BANK_ADMIN", "SUPER_ADMIN"]}><BankAdminDashboard initialView="services" /></Protected>} />
         <Route path="/bank-admin/tokens" element={<Protected roles={["BANK_ADMIN", "SUPER_ADMIN"]}><BankAdminDashboard initialView="tokens" /></Protected>} />
         <Route path="/super-admin/dashboard" element={<Protected roles={["SUPER_ADMIN"]}><SuperAdminDashboard /></Protected>} />
+        <Route path="/admin/locations/cities" element={<Protected roles={["SUPER_ADMIN", "HOSPITAL_ADMIN", "BANK_ADMIN"]}><LocationManagementPage initialView="cities" /></Protected>} />
+        <Route path="/admin/locations/areas" element={<Protected roles={["SUPER_ADMIN", "HOSPITAL_ADMIN", "BANK_ADMIN"]}><LocationManagementPage initialView="areas" /></Protected>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </AuthProvider>
