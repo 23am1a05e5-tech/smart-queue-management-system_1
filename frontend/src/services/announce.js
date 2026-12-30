@@ -89,15 +89,21 @@ export function playNotificationChime(volume = 0.8) {
 
 export function buildStatusAnnouncementText(token, kind, lang = "en") {
   const num = spellToken(token.token_number, lang);
-  if (kind === "SERVING") {
+  const statusKind = String(kind || token.status || "").toUpperCase();
+  if (statusKind === "SERVING") {
     if (lang === "te") return `టోకెన్ ${num} కు ఇప్పుడు సేవ జరుగుతోంది.`;
     if (lang === "hi") return `टोकन ${num} की सेवा अब जारी है।`;
-    return `Token ${num} is now being served.`;
+    return `Token number ${num} is now being served.`;
   }
-  if (kind === "COMPLETED") {
+  if (statusKind === "COMPLETED") {
     if (lang === "te") return `టోకెన్ ${num} సేవ పూర్తయింది.`;
     if (lang === "hi") return `टोकन ${num} की सेवा पूरी हो गई है।`;
-    return `Token ${num} has completed its service.`;
+    return `Service for token number ${num} has been completed.`;
+  }
+  if (statusKind === "CANCELLED") {
+    if (lang === "te") return `టోకెన్ ${num} రద్దు చేయబడింది.`;
+    if (lang === "hi") return `टोकन ${num} रद्द कर दिया गया है।`;
+    return `Token number ${num} has been cancelled.`;
   }
   return buildAnnouncementText(token, lang);
 }

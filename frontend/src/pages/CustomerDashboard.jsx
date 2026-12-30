@@ -44,17 +44,35 @@ export function CustomerDashboard() {
     ws.onmessage = (evt) => {
       try {
         const data = JSON.parse(evt.data);
+        const tokenEvents = ["token_called", "token_recalled", "token_serving", "token_completed", "token_cancelled"];
         if (
-          (data.event === "token_called" || data.event === "token_recalled") &&
+          tokenEvents.includes(data.event) &&
           myTokenIdsRef.current.has(String(data.token_id))
         ) {
-          const eid = data.event_id || `${data.token_id}:${data.event}:${data.token_number}`;
+          const statusKind =
+            data.event === "token_serving"
+              ? "SERVING"
+              : data.event === "token_completed"
+                ? "COMPLETED"
+                : data.event === "token_cancelled"
+                  ? "CANCELLED"
+                  : String(data.status || "CALLED").toUpperCase();
+          const eid = data.event_id || `${data.token_id}:${data.event}:${statusKind}:${data.token_number}`;
           if (!seenCallRef.current.has(eid)) {
             seenCallRef.current.add(eid);
+            const msgByStatus = {
+              CALLED: `Token number ${data.token_number}, please proceed to ${data.counter_label || data.department_or_service || "your counter"}.`,
+              SERVING: `Token number ${data.token_number} is now being served.`,
+              COMPLETED: `Service for token number ${data.token_number} has been completed.`,
+              CANCELLED: `Token number ${data.token_number} has been cancelled.`,
+            };
             setLiveCall({
               token_number: data.token_number,
+              status: statusKind,
               dept: data.department_or_service || "",
               counter: data.counter_label || "",
+              message: msgByStatus[statusKind] || `Token ${data.token_number} updated to ${statusKind}.`,
+              time: new Date().toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" }),
             });
             if (soundOnRef.current) {
               playNotificationChime(0.8);
@@ -117,11 +135,22 @@ export function CustomerDashboard() {
         </div>
       )}
       {liveCall && (
-        <div className="alert alert-primary d-flex justify-content-between align-items-center py-2 small mb-3">
+        <div
+          className={`alert ${
+            liveCall.status === "COMPLETED"
+              ? "alert-success"
+              : liveCall.status === "CANCELLED"
+                ? "alert-danger"
+                : liveCall.status === "SERVING"
+                  ? "alert-warning"
+                  : "alert-primary"
+          } d-flex justify-content-between align-items-center py-2 small mb-3`}
+        >
           <span>
             <i className="bi bi-megaphone-fill me-2" />
-            <strong>YOUR TOKEN {liveCall.token_number} HAS BEEN CALLED!</strong>{" "}
-            Please proceed to {liveCall.dept || liveCall.counter}.
+            <strong>Latest Announcement ({liveCall.status || "CALLED"}):</strong>{" "}
+            {liveCall.message || `Token ${liveCall.token_number} — proceed to ${liveCall.counter || liveCall.dept}.`}
+            {liveCall.time && <span className="text-muted ms-2">({liveCall.time})</span>}
           </span>
           <button type="button" className="btn-close btn-sm" onClick={() => setLiveCall(null)} />
         </div>

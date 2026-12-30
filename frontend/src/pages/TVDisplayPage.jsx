@@ -189,8 +189,8 @@ export function TVDisplayPage({ defaultCategory = "" }) {
             }));
             return;
           }
-          if (data.event === "token_serving" || data.event === "token_completed") {
-            const kind = data.event === "token_serving" ? "SERVING" : "COMPLETED";
+          if (data.event === "token_serving" || data.event === "token_completed" || data.event === "token_cancelled") {
+            const kind = data.event === "token_serving" ? "SERVING" : data.event === "token_completed" ? "COMPLETED" : "CANCELLED";
             const paused = feed.schedule?.tv_announcements_paused;
             if (scheduleStateRef.current === "LUNCH_BREAK" || paused) return;
             if (category && data.category !== category) return;
@@ -201,6 +201,7 @@ export function TVDisplayPage({ defaultCategory = "" }) {
             const entry = {
               id: eid,
               token_number: data.token_number,
+              status: kind,
               dept: data.department_or_service || "",
               counter: data.counter_label || "",
               text,
@@ -208,6 +209,8 @@ export function TVDisplayPage({ defaultCategory = "" }) {
             };
             setLatestAnnouncement(entry);
             setAnnouncementHistory((prev) => [entry, ...prev].slice(0, 8));
+            setFlash(true);
+            setTimeout(() => setFlash(false), 3500);
             if (audioRef.current) {
               announceStatusChange(data, kind, langRef.current, volumeRef.current);
             }
@@ -221,14 +224,19 @@ export function TVDisplayPage({ defaultCategory = "" }) {
             if (departmentId && data.department_id && data.department_id !== departmentId) return;
             if (branchId && data.bank_branch_id && data.bank_branch_id !== branchId) return;
 
-            const eid = data.event_id || `${data.token_id}:${data.event}:${data.token_number}`;
+            const statusKind = String(data.status || "CALLED").toUpperCase();
+            const eid = data.event_id || `${data.token_id}:${data.event}:${statusKind}:${data.token_number}`;
             if (seenEventsRef.current.has(eid)) return;
             seenEventsRef.current.add(eid);
 
-            const text = buildAnnouncementText(data, langRef.current);
+            const isStatusAnn = ["SERVING", "COMPLETED", "CANCELLED"].includes(statusKind);
+            const text = isStatusAnn
+              ? buildStatusAnnouncementText(data, statusKind, langRef.current)
+              : buildAnnouncementText(data, langRef.current);
             const entry = {
               id: eid,
               token_number: data.token_number,
+              status: statusKind,
               dept: data.department_or_service || "",
               counter: data.counter_label || "",
               text,
@@ -240,7 +248,11 @@ export function TVDisplayPage({ defaultCategory = "" }) {
             setFlash(true);
             setTimeout(() => setFlash(false), 3500);
             if (audioRef.current) {
-              announceToken(data, langRef.current, volumeRef.current);
+              if (isStatusAnn) {
+                announceStatusChange(data, statusKind, langRef.current, volumeRef.current);
+              } else {
+                announceToken(data, langRef.current, volumeRef.current);
+              }
             }
           }
         } catch {

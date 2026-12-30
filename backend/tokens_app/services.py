@@ -393,6 +393,8 @@ def transition_token(token: DigitalToken, new_status: str, actor, remarks="", au
         event_type = "token_serving"
     elif new_status == TokenStatus.COMPLETED:
         event_type = "token_completed"
+    elif new_status == TokenStatus.CANCELLED:
+        event_type = "token_cancelled"
     else:
         event_type = "status_changed"
     broadcast_queue_update(
@@ -405,28 +407,31 @@ def transition_token(token: DigitalToken, new_status: str, actor, remarks="", au
 
 
 def recall_token(token: DigitalToken, actor):
-    """Repeat the token call announcement without altering status; logs activity & sends SMS."""
-    token.called_at = timezone.now()
-    token.save(update_fields=["called_at", "updated_at"])
+    """Announce / repeat token announcement for its current status without altering status."""
+    if token.status not in (TokenStatus.COMPLETED, TokenStatus.CANCELLED):
+        token.called_at = timezone.now()
+        token.save(update_fields=["called_at", "updated_at"])
     TokenHistory.objects.create(
         token=token,
         previous_status=token.status,
         new_status=token.status,
         changed_by=actor,
-        remarks="Token recalled (repeat voice announcement)",
+        remarks=f"Live TV announcement triggered for status {token.status}",
     )
-    counter_label = build_call_payload(token)["counter_label"]
-    _maybe_send_sms(
-        token,
-        "RECALLED",
-        f"Reminder: Token {token.token_number} has been recalled at {counter_label}. Please proceed immediately.",
-        allow_repeat=True,
-    )
+    payload = build_call_payload(token)
+    counter_label = payload["counter_label"]
+    if token.status == TokenStatus.CALLED:
+        _maybe_send_sms(
+            token,
+            "RECALLED",
+            f"Reminder: Token {token.token_number} has been recalled at {counter_label}. Please proceed immediately.",
+            allow_repeat=True,
+        )
     broadcast_queue_update(
         queue_key=token.queue_key,
         event_type="token_recalled",
         token_id=token.id,
-        extra=build_call_payload(token),
+        extra=payload,
     )
     return token
 

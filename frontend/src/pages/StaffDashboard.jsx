@@ -144,17 +144,22 @@ export function StaffDashboard({ defaultCategory = null }) {
           handleScheduleChange(data.schedule);
         } else if (data.event === "token_called" || data.event === "token_recalled") {
           if (staffType && data.category && data.category !== staffType) return;
-          const eid = data.event_id || `${data.token_id}:${data.event}:${data.token_number}`;
+          const statusKind = String(data.status || "CALLED").toUpperCase();
+          const eid = data.event_id || `${data.token_id}:${data.event}:${statusKind}:${data.token_number}`;
           if (!seenEventsRef.current.has(eid)) {
             seenEventsRef.current.add(eid);
-            setMsg(`LIVE CALL: Token ${data.token_number} — ${data.department_or_service || ""} (${data.counter_label || ""})`);
+            setMsg(`LIVE ${statusKind}: Token ${data.token_number} — ${data.department_or_service || ""} (${data.counter_label || ""})`);
             if (voiceOnRef.current && scheduleRef.current?.state !== "LUNCH_BREAK") {
-              announceToken(data, voiceLangRef.current);
+              if (["SERVING", "COMPLETED", "CANCELLED"].includes(statusKind)) {
+                announceStatusChange(data, statusKind, voiceLangRef.current);
+              } else {
+                announceToken(data, voiceLangRef.current);
+              }
             }
           }
-        } else if (data.event === "token_serving" || data.event === "token_completed") {
+        } else if (data.event === "token_serving" || data.event === "token_completed" || data.event === "token_cancelled") {
           if (staffType && data.category && data.category !== staffType) return;
-          const kind = data.event === "token_serving" ? "SERVING" : "COMPLETED";
+          const kind = data.event === "token_serving" ? "SERVING" : data.event === "token_completed" ? "COMPLETED" : "CANCELLED";
           const eid = data.event_id || `${data.token_id}:${data.event}:${data.token_number}`;
           if (!seenEventsRef.current.has(eid)) {
             seenEventsRef.current.add(eid);
@@ -240,22 +245,25 @@ export function StaffDashboard({ defaultCategory = null }) {
     setMsg("");
     try {
       await api.post(`/tokens/${tok.id}/recall/`);
-      setMsg(`Repeated announcement for token ${tok.token_number} (${tok.token_reference}) on TV Display!`);
+      setMsg(`Announced token ${tok.token_number} (${tok.status}) on Live TV!`);
+      const payload = {
+        token_number: tok.token_number,
+        customer_name: tok.customer_name,
+        category: tok.category,
+        doctor_name: tok.doctor_name,
+        status: tok.status,
+        counter_label: tok.counter_name || tok.doctor_name || tok.department_name || "Counter 1",
+        department_or_service: tok.department_name || tok.bank_service_name || "",
+      };
       if (voiceOn && schedule?.state !== "LUNCH_BREAK") {
-        announceToken(
-          {
-            token_number: tok.token_number,
-            customer_name: tok.customer_name,
-            category: tok.category,
-            doctor_name: tok.doctor_name,
-            counter_label: tok.counter_name || tok.doctor_name || tok.department_name || "Counter 1",
-            department_or_service: tok.department_name || tok.bank_service_name || "",
-          },
-          voiceLang
-        );
+        if (["SERVING", "COMPLETED", "CANCELLED"].includes(tok.status)) {
+          announceStatusChange(payload, tok.status, voiceLang, volume);
+        } else {
+          announceToken(payload, voiceLang, volume);
+        }
       }
     } catch (err) {
-      setMsg(getErrorMsg(err, "Failed to recall token."));
+      setMsg(getErrorMsg(err, "Failed to announce token."));
     }
   };
 
@@ -730,8 +738,8 @@ export function StaffDashboard({ defaultCategory = null }) {
                       )}
                     </td>
                     <td className="text-nowrap">
-                      <button className="btn btn-sm btn-primary me-1" onClick={() => recallToken(t)} title="Announce token number and counter/room on Live TV">
-                        <i className="bi bi-megaphone-fill me-1" />Announce Token
+                      <button className="btn btn-sm btn-primary me-1" onClick={() => recallToken(t)} title="Announce token number, status and counter/room on Live TV">
+                        <i className="bi bi-megaphone-fill me-1" />Announce
                       </button>
                       {isAdmin && (
                         <>
@@ -768,6 +776,56 @@ export function StaffDashboard({ defaultCategory = null }) {
                     </td>
                   </tr>
                 ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div className="sq-card p-3 mb-4">
+        <h6 className="fw-bold mb-2">
+          <i className="bi bi-megaphone text-primary me-1" />
+          Updated Tokens — Announce on Live TV ({scopedTokens.filter((t) => ["COMPLETED", "CANCELLED"].includes(t.status)).length})
+        </h6>
+        <div className="table-responsive">
+          <table className="table table-sm table-hover align-middle small mb-0">
+            <thead className="table-light">
+              <tr>
+                <th>Token</th>
+                <th>Customer</th>
+                <th>Counter / Room</th>
+                <th>Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {scopedTokens.filter((t) => ["COMPLETED", "CANCELLED"].includes(t.status)).length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="text-center text-muted py-2">
+                    No completed or cancelled tokens yet.
+                  </td>
+                </tr>
+              ) : (
+                scopedTokens
+                  .filter((t) => ["COMPLETED", "CANCELLED"].includes(t.status))
+                  .slice(0, 15)
+                  .map((t) => (
+                    <tr key={t.id}>
+                      <td className="fw-bold tabular-nums">{t.token_number}</td>
+                      <td>{t.customer_name}</td>
+                      <td>{t.category === "HOSPITAL" ? (t.doctor_name || t.department_name || "—") : (t.counter_name || "Counter 1")}</td>
+                      <td><StatusBadge status={t.status} /></td>
+                      <td>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline-primary"
+                          onClick={() => recallToken(t)}
+                        >
+                          <i className="bi bi-megaphone-fill me-1" />Announce
+                        </button>
+                      </td>
+                    </tr>
+                  ))
               )}
             </tbody>
           </table>
