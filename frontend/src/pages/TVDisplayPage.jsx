@@ -36,6 +36,7 @@ export function TVDisplayPage({ defaultCategory = "" }) {
   const [flash, setFlash] = useState(false);
   const [latestAnnouncement, setLatestAnnouncement] = useState(null);
   const [announcementHistory, setAnnouncementHistory] = useState([]);
+  const [showResumedBanner, setShowResumedBanner] = useState(false);
 
   const seenEventsRef = useRef(new Set());
   const prevScheduleStateRef = useRef(null);
@@ -57,7 +58,8 @@ export function TVDisplayPage({ defaultCategory = "" }) {
       prevScheduleStateRef.current = nextState;
       if (!audioRef.current) return;
       if (nextState === "LUNCH_BREAK") {
-        announceSchedule("LUNCH_BREAK", langRef.current, volumeRef.current);
+        const lunchKind = category === "BANK" ? "BANK_LUNCH" : category === "HOSPITAL" ? "HOSPITAL_LUNCH" : "LUNCH_BREAK";
+        announceSchedule(lunchKind, langRef.current, volumeRef.current);
       } else if (nextState === "DINNER_BREAK") {
         const key = `${new Date().toISOString().slice(0, 10)}:DINNER_BREAK`;
         if (!seenEventsRef.current.has(key) && !localStorage.getItem(`sq_ann_${key}`)) {
@@ -66,17 +68,20 @@ export function TVDisplayPage({ defaultCategory = "" }) {
           announceSchedule("DINNER_BREAK", langRef.current, volumeRef.current);
         }
       } else if (prevState === "LUNCH_BREAK" && nextState === "OPEN") {
+        setShowResumedBanner(true);
+        setTimeout(() => setShowResumedBanner(false), 60000);
         announceSchedule("RESUME", langRef.current, volumeRef.current);
       } else if (prevState === "OPEN" && nextState === "SERVICE_CLOSED") {
-        const key = `${new Date().toISOString().slice(0, 10)}:SERVICE_CLOSED`;
+        const closeKind = category === "BANK" ? "BANK_CLOSED" : "SERVICE_CLOSED";
+        const key = `${new Date().toISOString().slice(0, 10)}:${closeKind}`;
         if (!seenEventsRef.current.has(key) && !localStorage.getItem(`sq_ann_${key}`)) {
           seenEventsRef.current.add(key);
           try { localStorage.setItem(`sq_ann_${key}`, "1"); } catch {}
-          announceSchedule("SERVICE_CLOSED", langRef.current, volumeRef.current);
+          announceSchedule(closeKind, langRef.current, volumeRef.current);
         }
       }
     }
-  }, []);
+  }, [category]);
 
   // Repeat lunch break announcement every 10 minutes (not continuously)
   useEffect(() => {
@@ -457,23 +462,30 @@ export function TVDisplayPage({ defaultCategory = "" }) {
       {/* Main Content */}
       <main className="container-fluid p-4 flex-grow-1">
         {feed.schedule?.state === "LUNCH_BREAK" ? (
-          <div className="sq-card p-4 p-md-5 text-center mx-auto my-3 border-warning border-2" style={{ maxWidth: 820 }}>
+          <div className="sq-card p-4 p-md-5 text-center mx-auto my-3 border-warning border-2" style={{ maxWidth: 880 }}>
             <img
-              src="/tv/lunch.jpg"
-              alt="Lunch Break"
+              src={isBankView ? "/tv/bank-lunch.svg" : isHospitalView ? "/tv/hospital-lunch.svg" : "/tv/lunch.jpg"}
+              alt={isBankView ? "Bank Lunch Break" : "Hospital Lunch Break"}
               className="img-fluid rounded-4 shadow-sm mb-3"
-              style={{ maxHeight: 320, width: "100%", objectFit: "cover" }}
+              style={{ maxHeight: 360, width: "100%", objectFit: "cover" }}
             />
-            <h1 className="display-4 fw-bold text-warning mb-2">
-              <i className="bi bi-cup-hot-fill me-2" />Lunch Break
+            <h1 className="display-5 fw-bold text-warning mb-2">
+              <i className="bi bi-cup-hot-fill me-2" />
+              {isBankView ? "Bank Lunch Break" : isHospitalView ? "Hospital OPD Lunch Break" : "Lunch Break"}
             </h1>
-            <p className="fs-5 text-muted mb-3">{feed.schedule.message}</p>
+            <p className="fs-5 text-muted mb-3">
+              {isBankView
+                ? "Attention please, the bank is on lunch break from 12:30 PM to 1:30 PM. Thank you for your patience."
+                : isHospitalView
+                  ? "Attention please, the hospital outpatient department is on lunch break from 12:30 PM to 1:30 PM."
+                  : feed.schedule.message}
+            </p>
             <span className="badge bg-warning text-dark fs-6 px-3 py-2">
               {feed.waiting.length} Waiting Token(s) Safely Preserved · Resumes at 1:30 PM IST
             </span>
           </div>
         ) : feed.schedule?.state === "DINNER_BREAK" ? (
-          <div className="sq-card p-4 p-md-5 text-center mx-auto my-3 border-warning border-2" style={{ maxWidth: 820 }}>
+          <div className="sq-card p-4 p-md-5 text-center mx-auto my-3 border-warning border-2" style={{ maxWidth: 880 }}>
             <img
               src="/tv/dinner.jpg"
               alt="Night Dinner Time"
@@ -489,20 +501,37 @@ export function TVDisplayPage({ defaultCategory = "" }) {
             </span>
           </div>
         ) : feed.schedule?.state === "SERVICE_CLOSED" ? (
-          <div className="sq-card p-4 p-md-5 text-center mx-auto my-3 border-danger border-2" style={{ maxWidth: 820 }}>
+          <div className="sq-card p-4 p-md-5 text-center mx-auto my-3 border-danger border-2" style={{ maxWidth: 880 }}>
             <img
-              src="/tv/closed.svg"
-              alt="Service Closed"
+              src={isBankView ? "/tv/bank-closed.svg" : isHospitalView ? "/tv/hospital-closed.svg" : "/tv/closed.svg"}
+              alt={isBankView ? "Bank Closed" : "Hospital OPD Closed"}
               className="img-fluid rounded-4 shadow-sm mb-3"
-              style={{ maxHeight: 320, width: "100%", objectFit: "cover" }}
+              style={{ maxHeight: 360, width: "100%", objectFit: "cover" }}
             />
-            <h1 className="display-4 fw-bold text-danger mb-2">
-              <i className="bi bi-door-closed-fill me-2" />{feed.schedule.label || "Service Closed"}
+            <h1 className="display-5 fw-bold text-danger mb-2">
+              <i className="bi bi-door-closed-fill me-2" />
+              {isBankView ? "Bank Closed (6:00 PM IST)" : isHospitalView ? "Hospital OPD Closed (9:30 PM IST)" : (feed.schedule.label || "Service Closed")}
             </h1>
-            <p className="fs-5 text-muted mb-0">{feed.schedule.message}</p>
+            <p className="fs-5 text-muted mb-0">
+              {isBankView
+                ? "Attention please, the bank is now closed for the day. Thank you for visiting."
+                : isHospitalView
+                  ? "Attention please, the hospital outpatient department is now closed for the day. Emergency hospital services remain open 24/7."
+                  : feed.schedule.message}
+            </p>
           </div>
         ) : (
           <div className="row g-4">
+            {showResumedBanner && (
+              <div className="col-12">
+                <img
+                  src="/tv/services-resumed.svg"
+                  alt="Services Resumed"
+                  className="img-fluid rounded-4 shadow-sm w-100"
+                  style={{ maxHeight: 160, objectFit: "cover" }}
+                />
+              </div>
+            )}
             {/* Left: Giant Current & Next Token Cards */}
             <div className="col-lg-5 d-flex flex-column gap-4">
               <div

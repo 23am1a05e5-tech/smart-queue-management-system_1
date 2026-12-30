@@ -116,8 +116,8 @@ html, body {
   }
 }
 
-.sq-status-waiting { background: #dbeafe; color: #1e40af; }
-.sq-status-called { background: #ede9fe; color: #6d28d9; }
+.sq-status-waiting { background: #fef3c7; color: #92400e; }
+.sq-status-called { background: #dbeafe; color: #1e40af; }
 .sq-status-arrived { background: #cffafe; color: #0e7490; }
 .sq-status-serving { background: #ffedd5; color: #c2410c; }
 .sq-status-completed { background: #dcfce7; color: #15803d; }
