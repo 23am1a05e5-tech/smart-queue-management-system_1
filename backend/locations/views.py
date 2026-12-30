@@ -1,7 +1,7 @@
 from django.db.models import Count
 from rest_framework import viewsets
 from rest_framework.permissions import AllowAny
-from accounts.permissions import IsSuperAdmin
+from accounts.permissions import IsAdminOnly, IsSuperAdmin
 from locations.models import Area, City, Country, State
 from locations.serializers import AreaSerializer, CitySerializer, CountrySerializer, StateSerializer
 
@@ -38,6 +38,13 @@ class CityViewSet(_BaseLocationViewSet):
     filterset_fields = ["state", "is_active"]
     search_fields = ["name", "state__name"]
 
+    def get_permissions(self):
+        if self.action in ("list", "retrieve"):
+            return [AllowAny()]
+        if self.action == "destroy":
+            return [IsSuperAdmin()]
+        return [IsAdminOnly()]
+
     def get_queryset(self):
         return City.objects.select_related("state").annotate(areas_count=Count("areas", distinct=True))
 
@@ -46,6 +53,13 @@ class AreaViewSet(_BaseLocationViewSet):
     serializer_class = AreaSerializer
     filterset_fields = ["city", "city__state", "is_active"]
     search_fields = ["name", "postal_code", "city__name"]
+
+    def get_permissions(self):
+        if self.action in ("list", "retrieve"):
+            return [AllowAny()]
+        if self.action == "destroy":
+            return [IsSuperAdmin()]
+        return [IsAdminOnly()]
 
     def get_queryset(self):
         return Area.objects.select_related("city", "city__state")

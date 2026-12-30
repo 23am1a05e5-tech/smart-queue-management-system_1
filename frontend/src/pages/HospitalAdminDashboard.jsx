@@ -4,6 +4,7 @@ import api, { WS_URL, getErrorMsg } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import { DashboardLayout } from "../layouts/DashboardLayout";
 import { StatCard, StatusBadge, TokenReceiptModal } from "../components/Common";
+import { LocationQuickAdd } from "../components/LocationQuickAdd";
 
 const HOSPITAL_TYPES = [
   { value: "GOVERNMENT", label: "Government Hospital" },
@@ -747,6 +748,7 @@ export function HospitalAdminDashboard({ initialView = "dashboard" }) {
       {!loading && view === "hospitals" && (
         <>
           {renderBackBar(`Showing ${filteredHospitals.length} of ${hospitals.length} hospital(s)`)}
+          <LocationQuickAdd states={states} cities={cities} onChanged={loadAll} />
 
           <div className="sq-card p-3 mb-4">
             <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">

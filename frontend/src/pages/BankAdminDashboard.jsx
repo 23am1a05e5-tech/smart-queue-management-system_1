@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import api, { WS_URL, getErrorMsg } from "../services/api";
 import { DashboardLayout } from "../layouts/DashboardLayout";
 import { StatCard, StatusBadge, TokenReceiptModal } from "../components/Common";
+import { LocationQuickAdd } from "../components/LocationQuickAdd";
 import { BankServicesManager } from "./BankServicesManager";
 
 const BANK_TYPES = [
@@ -836,6 +837,7 @@ export function BankAdminDashboard({ initialView = "dashboard" }) {
       {!loading && view === "branches" && (
         <>
           {renderBackBar(`Showing ${filteredBranches.length} of ${branches.length} branch(es)`)}
+          <LocationQuickAdd states={states} cities={cities} onChanged={loadAll} />
 
           <div className="sq-card p-3 mb-4">
             <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
